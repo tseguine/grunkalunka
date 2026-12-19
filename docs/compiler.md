@@ -550,19 +550,26 @@ The two libraries take source text or Wasm bytes; filesystem access remains in t
   Self/mutual calls share the existing Wasmtime store's fuel budget; they do not
   renew it. The existing engine stack guard also remains in place. Neither is a
   static termination proof or a guarantee for arbitrary host-thread stacks.
-- The self-contained numeric execution profile provides pristine specified
-  Math.abs, Math.sqrt, Math.floor, Math.ceil, Math.trunc, Math.fround and Math.clz32 intrinsics, rather than
-  references to an external JavaScript realm's mutable Math object. Each requires
-  a nonoptional static call and an actual unresolved semantic value reference for
-  Math. An omitted first argument produces Number NaN. A supplied first operand
-  may be Undefined, Null, Boolean or Number and uses the existing primitive ToNumber
-  lowering. Up to 1,000 ordinary arguments may be
-  supplied; surplus expressions run left-to-right and discard their values. Resolved
-  parameter/local/TDZ/module-helper shadows never fall back by spelling. Ordinary numeric bindings named Math may
-  still mutate; type-only Math names do not create value bindings. The converted
-  Number is saved before surplus argument effects and waits; the intrinsic runs
-  after all arguments finish. Missing inputs do not read a source `undefined` or
-  `NaN` binding.
+- The numeric profile supplies pristine Math intrinsics. All ten methods below
+  share one lookup rule. The receiver must resolve to the global Math value.
+  A parameter, local, TDZ binding or module helper named Math retains its own
+  semantics. Type-only names do not shadow the global value.
+  Dot access, literal string keys, substitution-free templates, parentheses
+  and erased TypeScript wrappers can be combined. Optional member access and
+  optional calls are equivalent to ordinary calls here because the global and
+  the selected method are both present. A computed key with effects cannot
+  use this shortcut.
+  The evaluator expands dense array literal spreads in source order, including
+  nested and empty spreads. Both the source list and expanded list are bounded
+  at 1,000 arguments. Unknown iterables, holes, dynamic method names and
+  first-class Math references remain outside this path.
+- Math.abs, Math.sqrt, Math.floor, Math.ceil, Math.trunc, Math.fround and
+  Math.clz32 use the existing primitive ToNumber lowering for their first
+  argument. Omission produces NaN except for clz32, which returns 32.
+  Surplus expressions execute left-to-right for their effects. The evaluator
+  preserves the first operand across assignments and waits and applies the
+  operation after the last argument. Missing inputs do not read a source
+  `undefined` or `NaN` binding.
   With a supplied primitive, abs emits `f64.abs` after conversion;
   sqrt/floor/ceil/trunc emit their corresponding `f64` opcode; fround emits
   `f32.demote_f64` followed by `f64.promote_f32` for correctly rounded
@@ -572,9 +579,8 @@ The two libraries take source text or Wasm bytes; filesystem access remains in t
   Non-NaNs compare exact binary64 bits; NaNs compare by class, not payload/sign.
   Abs maps negative zero to positive zero; the other four preserve input negative
   zero. Ceil/trunc may also return negative zero for negative fractions. Negative
-  nonzero sqrt inputs, including negative infinity, return NaN. Computed, optional,
-  wrapped-callee, spread, aliased and first-class forms remain rejected. Call-site
-  type arguments now erase as described [below](#math-intrinsic-type-arguments).
+  nonzero sqrt inputs, including negative infinity, return NaN. Call-site
+  type arguments erase as described [below](#math-intrinsic-type-arguments).
   Global Math writes, property patches, reification and external realm integration
   remain open work; Math and its methods are not immutable language globals.
   See [Math.abs](https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-math.abs),
@@ -593,10 +599,8 @@ The two libraries take source text or Wasm bytes; filesystem access remains in t
   preserving signed-zero ordering and propagating NaN; no recursive native
   lowering or host call is introduced. Missing and explicit undefined inputs
   are distinct: zero arguments return the identity, while an explicit
-  Undefined argument converts to NaN. Out-of-domain Strings, objects,
-  dynamic/optional method lookup, spreads and mutable Math bindings are
-  not silently admitted. Source-proven Number inputs and existing Boolean,
-  Null and Undefined ToNumber bridges retain the current constraints.
+  Undefined argument converts to NaN. The existing primitive ToNumber
+  constraints apply to every expanded argument.
 - The pristine `Math.imul(first, second)` intrinsic accepts the same
   source-proven Number/Boolean/Null/Undefined arguments and returns a Number.
   The first two arguments convert via the existing ToInt32 bits lane and
@@ -606,17 +610,14 @@ The two libraries take source text or Wasm bytes; filesystem access remains in t
   Additional arguments evaluate in source order but do not participate in
   the product. Calls preserve primitive operand snapshots, even if later
   surplus expressions reassign their source bindings. The 1,000-argument,
-  source-depth and small-stack limits remain in force. General object
-  coercion, dynamic/optional method access and spread calls remain guarded.
+  source-depth and small-stack limits remain in force.
   See [Math.imul](https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-math.imul).
 - Pristine `Math.clz32(value)` counts leading zero bits after the existing
   ToUint32/ToInt32 conversion (their bits are identical). It emits Wasm
   `i32.clz` and converts the resulting unsigned count to a binary64 Number.
   Missing, undefined, NaN, infinite and zero inputs produce 32; negative and
   overflowing finite values are reduced modulo 2³², matching JavaScript.
-  Surplus arguments execute after the saved first operand. Dynamic or optional
-  method lookup, spread arguments, object conversion and mutable Math objects
-  remain guarded. See
+  Surplus arguments execute after the saved first operand. See
   [Math.clz32](https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-math.clz32).
 - The body admits initialized numeric `const`/`let` declarations and
   discarded Number/Boolean expression statements in source order, lexical blocks and
@@ -2380,7 +2381,7 @@ and remaining String, snapshot and object-coercion gaps.
 
 ## Math intrinsic type arguments
 
-Call-site TypeScript types on pristine Math.abs/sqrt/floor/ceil/trunc are erased
+Call-site TypeScript types on supported pristine Math methods are erased
 in numeric, primitive and async profiles. The typed call emits the same Wasm bytes
 as its JavaScript twin. Metadata does not perform value lookup, choose a method,
 change conversion or default/surplus argument behavior, or add an effect or job.
@@ -2394,8 +2395,8 @@ represented Promise-to-Number conversion and argument failure. Signed zero,
 fractions, NaN and infinities retain the existing comparison contract.
 
 Type-only Math names do not shadow its value binding. Actual value shadows,
-patches, unsupported methods, optional/computed/wrapped calls, spread arguments,
-unsupported payloads and source limits retain their guards. Direct module helpers
+patches, unsupported methods, dynamic keys and iterables, unsupported payloads
+and source limits retain their guards. Direct module helpers
 and heap JSON calls erase call-site types under their separate contracts. No type
 checker, IR, emitter, runtime ABI, dependency or budget changes are needed.
 

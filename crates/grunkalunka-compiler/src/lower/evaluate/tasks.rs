@@ -75,18 +75,7 @@ pub(super) enum Work<'e, 'a> {
     Not(&'e Expression<'a>),
     Unary(&'e Expression<'a>, Unary),
     LiteralPower(&'e Expression<'a>, literal_power::LiteralPower),
-    BinaryRight {
-        node: &'e Expression<'a>,
-        right: &'e Expression<'a>,
-        depth: usize,
-        mode: Mode,
-        operator: Binary,
-    },
-    Binary {
-        node: &'e Expression<'a>,
-        left: ValueId,
-        operator: Binary,
-    },
+    Binary(&'e Expression<'a>, Binary),
     PrimitiveCompareRight {
         node: &'e Expression<'a>,
         right: &'e Expression<'a>,
@@ -190,25 +179,9 @@ pub(super) enum Work<'e, 'a> {
     },
     MathCall {
         node: &'e Expression<'a>,
-        call: &'e CallExpression<'a>,
-        operator: Unary,
+        op: MathOp,
+        args: invocation::Arguments<'e, 'a>,
         index: usize,
-        input: Option<ValueId>,
-        depth: usize,
-    },
-    MathFold {
-        node: &'e Expression<'a>,
-        call: &'e CallExpression<'a>,
-        operator: Binary,
-        index: usize,
-        accumulator: ValueId,
-        depth: usize,
-    },
-    MathImul {
-        node: &'e Expression<'a>,
-        call: &'e CallExpression<'a>,
-        index: usize,
-        operands: [Option<ValueId>; 2],
         depth: usize,
     },
     LocalCall {

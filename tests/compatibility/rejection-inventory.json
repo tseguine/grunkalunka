@@ -4284,34 +4284,6 @@
       "group": "function-calls"
     },
     {
-      "id": "math-abs-computed",
-      "extension": "js",
-      "sourceMode": "module-strict",
-      "sourceSha256": "e56389caf6e018624f19a78c5abc947e57d198411fda88e9592da4441f8c2541",
-      "group": "function-calls"
-    },
-    {
-      "id": "math-abs-optional-member",
-      "extension": "js",
-      "sourceMode": "module-strict",
-      "sourceSha256": "ae05233679996844b4304fbed37cd2f8ca5e15c056523fdedc937a4f533ab5d4",
-      "group": "function-calls"
-    },
-    {
-      "id": "math-abs-optional-call",
-      "extension": "js",
-      "sourceMode": "module-strict",
-      "sourceSha256": "0cf654638b4c47730bfff6919b75681b5786cca34ae869887c1e74199f88ddf6",
-      "group": "function-calls"
-    },
-    {
-      "id": "math-abs-wrapped-callee",
-      "extension": "js",
-      "sourceMode": "module-strict",
-      "sourceSha256": "6b3529030a8063c0866d4922c30f1488b96a8e28cca66681ed85ad40e8b0a7ac",
-      "group": "function-calls"
-    },
-    {
       "id": "math-abs-constructor",
       "extension": "js",
       "sourceMode": "module-strict",
@@ -4480,27 +4452,6 @@
       "group": "function-calls"
     },
     {
-      "id": "math-unary-sqrt-computed",
-      "extension": "js",
-      "sourceMode": "module-strict",
-      "sourceSha256": "507c6b8da191dfaec1807c096cd859147ecf7cf803f33de2891193187a90510d",
-      "group": "function-calls"
-    },
-    {
-      "id": "math-unary-sqrt-optional",
-      "extension": "js",
-      "sourceMode": "module-strict",
-      "sourceSha256": "c12d8c816c7db880e92e939a21f86d52118f56c53bb06e191861e7a8aafa59d0",
-      "group": "function-calls"
-    },
-    {
-      "id": "math-unary-sqrt-wrapped-callee",
-      "extension": "js",
-      "sourceMode": "module-strict",
-      "sourceSha256": "e9747d66693eef6532e49c1cffed859824530e2028aef3ae39af2db58aa29f38",
-      "group": "function-calls"
-    },
-    {
       "id": "math-unary-sqrt-const-write",
       "extension": "js",
       "sourceMode": "module-strict",
@@ -4547,27 +4498,6 @@
       "extension": "js",
       "sourceMode": "module-strict",
       "sourceSha256": "6f65ef151abbb19617fda307872b8e0022a96e38c7a6b1f087d497b0dac1758c",
-      "group": "function-calls"
-    },
-    {
-      "id": "math-unary-floor-computed",
-      "extension": "js",
-      "sourceMode": "module-strict",
-      "sourceSha256": "d418ba249f2d0f9d2c966bcc80ae7b6a59b74336e251fbbcb57dd580e0685428",
-      "group": "function-calls"
-    },
-    {
-      "id": "math-unary-floor-optional",
-      "extension": "js",
-      "sourceMode": "module-strict",
-      "sourceSha256": "9545d4ab6f4da4ce5b96b406569ef47f4258dfc822f116b3629858acee3ff488",
-      "group": "function-calls"
-    },
-    {
-      "id": "math-unary-floor-wrapped-callee",
-      "extension": "js",
-      "sourceMode": "module-strict",
-      "sourceSha256": "9399050e01155f1a728f479c709e283969fe91c35be1d068c4d089173dd296e5",
       "group": "function-calls"
     },
     {
@@ -4620,27 +4550,6 @@
       "group": "function-calls"
     },
     {
-      "id": "math-unary-ceil-computed",
-      "extension": "js",
-      "sourceMode": "module-strict",
-      "sourceSha256": "8b2e184f4a21bafa492cd41ed392522741d88c241f9aa6d2bf34d15049acb749",
-      "group": "function-calls"
-    },
-    {
-      "id": "math-unary-ceil-optional",
-      "extension": "js",
-      "sourceMode": "module-strict",
-      "sourceSha256": "d60b9d893acbf2c926c891cd9efdcabc825e42e37ee9e5fbd1d6ec077188fbd8",
-      "group": "function-calls"
-    },
-    {
-      "id": "math-unary-ceil-wrapped-callee",
-      "extension": "js",
-      "sourceMode": "module-strict",
-      "sourceSha256": "52649ca12f6231b559917498edf00f3edd10ccfa4cfdfda2b7ca3a6ae7595df2",
-      "group": "function-calls"
-    },
-    {
       "id": "math-unary-ceil-const-write",
       "extension": "js",
       "sourceMode": "module-strict",
@@ -4687,27 +4596,6 @@
       "extension": "js",
       "sourceMode": "module-strict",
       "sourceSha256": "b8fb519cb0a710bca186d73b2cb3a58ef0e69c41a5144fbd37a3b8defb16ad0c",
-      "group": "function-calls"
-    },
-    {
-      "id": "math-unary-trunc-computed",
-      "extension": "js",
-      "sourceMode": "module-strict",
-      "sourceSha256": "4e655484fcc3d1e4f1512fe63d983ea3b6b739d91dadf4c1820c4d0cbb35fd05",
-      "group": "function-calls"
-    },
-    {
-      "id": "math-unary-trunc-optional",
-      "extension": "js",
-      "sourceMode": "module-strict",
-      "sourceSha256": "e4271d7b129336aec783faea98251aca7a76b508cc030525c5ea30c05793242d",
-      "group": "function-calls"
-    },
-    {
-      "id": "math-unary-trunc-wrapped-callee",
-      "extension": "js",
-      "sourceMode": "module-strict",
-      "sourceSha256": "307362cef80a39a9c780cd6ca0246e867830677ec6c123aeb813b973bc4a84c6",
       "group": "function-calls"
     },
     {
@@ -4758,6 +4646,34 @@
       "sourceMode": "module-strict",
       "sourceSha256": "45a0edd351fc047b852f91121ff15ed46008427f0b1095fe01645b7ff43e899c",
       "group": "expression-depth"
+    },
+    {
+      "id": "math-clz32-runtime-string",
+      "extension": "js",
+      "sourceMode": "module-strict",
+      "sourceSha256": "46705916697baf42903f3edcb811b14cf1b4cedd308ec8973d2841f038fc08d8",
+      "group": "string-values"
+    },
+    {
+      "id": "math-fround-runtime-string",
+      "extension": "js",
+      "sourceMode": "module-strict",
+      "sourceSha256": "7dbdc57dc53730303479e526198725bd2002c0b7fb759acb9aa00834d1679fed",
+      "group": "string-values"
+    },
+    {
+      "id": "math-imul-runtime-string",
+      "extension": "js",
+      "sourceMode": "module-strict",
+      "sourceSha256": "75191cdc631e039b464b87fca299afae16071d4f165c57ec79a5fcb3ac979fa2",
+      "group": "string-values"
+    },
+    {
+      "id": "math-min-runtime-string",
+      "extension": "js",
+      "sourceMode": "module-strict",
+      "sourceSha256": "9f5ff02005a6c28be62d2b2fa6888c2d17f40580feabc18b813aca71791baec2",
+      "group": "string-values"
     },
     {
       "id": "discarded-global",

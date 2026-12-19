@@ -191,7 +191,7 @@ import { unreachableCopyPrograms } from './unreachable-copies.mjs';
 import { unreachableNumberPrograms } from './unreachable-number-values.mjs';
 import { unreachableDeclarationPrograms } from './unreachable-declaration-lists.mjs';
 
-export const corpusVersion = 235;
+export const corpusVersion = 236;
 export const externalSources = [typescriptSource, test262Source, benchmarkSource];
 
 const expressions = [
@@ -466,6 +466,10 @@ export const rejected = [
   ...numericCallsRejected,
   ...numericMathAbsRejected,
   ...numericMathUnaryRejected,
+  ['math-clz32-runtime-string', "export function run(a,b){const s=a?'1':'2';return Math.clz32(s);}"],
+  ['math-fround-runtime-string', "export function run(a,b){const s=a?'1':'2';return Math.fround(s);}"],
+  ['math-imul-runtime-string', "export function run(a,b){const s=a?'1':'2';return Math.imul(s,a);}"],
+  ['math-min-runtime-string', "export function run(a,b){const s=a?'1':'2';return Math.min(s,a);}"],
   ...discardedValuesRejected,
   ...constBooleanRejected,
   ...numericBooleanUnaryRejected,

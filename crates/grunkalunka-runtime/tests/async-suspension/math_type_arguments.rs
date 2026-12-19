@@ -197,9 +197,6 @@ fn math_type_arguments_keep_runtime_bindings_and_admission_limits() {
         "const Math=a;return Math.abs<never>(b);",
         "return Math.random<never>(a);",
         "return Math.abs<never>(...a);",
-        "return Math.abs?.<never>(a);",
-        "return (Math.abs)<never>(a);",
-        "return Math['abs']<never>(a);",
         "const s=a?'1':'2';return Math.abs<never>(s);",
         "return Math.abs<never>({});",
         "return Math.abs<never>(1n);",
@@ -211,4 +208,39 @@ fn math_type_arguments_keep_runtime_bindings_and_admission_limits() {
         assert!(compile_value(&source, true).is_err(), "{source}");
         assert!(compile_async(&source_for(body), true).is_err(), "{body}");
     }
+}
+
+#[test]
+fn math_references_erase_types_and_keep_async_argument_order() {
+    use grunkalunka_compiler::{compile, compile_value};
+    for (js, ts) in [
+        ("return Math?.abs(a);", "return Math?.abs(a)!;"),
+        ("return (Math.abs)(a);", "return (Math.abs<never>)(a);"),
+        ("return Math.abs?.(a);", "return Math.abs?.<never>(a);"),
+        ("return (Math.abs)(a);", "return (Math.abs)<never>(a);"),
+        ("return Math['abs'](a);", "return Math['abs']<never>(a);"),
+        (
+            "return (Math?.ceil)(a);",
+            "return ((Math as Missing)?.ceil!)<never>(a);",
+        ),
+        (
+            "return Math?.[`max`]?.(...[a,b]);",
+            "return (Math as Missing)?.[(`max` as never)]?.<never>(...[a,b]);",
+        ),
+    ] {
+        for compiler in [compile, compile_value] {
+            let source = |body: &str| format!("export function run(a,b){{{body}}}");
+            assert_eq!(
+                compiler(&source(js), false).unwrap().wasm,
+                compiler(&source(ts), true)
+                    .unwrap_or_else(|e| panic!("{ts}: {e}"))
+                    .wasm
+            );
+        }
+        compare_typed(&source_for(js), &source_for(ts));
+    }
+    compare_typed(
+        &source_for("return Math?.imul?.(...[await a,await b],await (a=b))+a;"),
+        &source_for("return Math?.imul?.<never>(...[await a,await b],await (a=b))+a;"),
+    );
 }

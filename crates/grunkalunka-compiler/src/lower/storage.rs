@@ -319,6 +319,7 @@ pub(super) fn number_result_shape<'a>(
                     return false;
                 }
             }
+            _ if object_intrinsics::math_call(node, semantic, depth).is_some() => {}
             Expression::CallExpression(call) => {
                 // Module signatures take precedence over the optimistic local
                 // callback proof used while closure bindings are still converging.
@@ -384,18 +385,17 @@ pub(super) fn number_result_shape<'a>(
                         continue;
                     }
                 }
-                if math_unary(call, semantic).is_none() {
-                    let Expression::Identifier(identifier) = invocation::callee(call) else {
-                        return false;
-                    };
-                    let symbol = identifier.reference_id.get().and_then(|reference| {
-                        semantic.scoping().get_reference(reference).symbol_id()
-                    });
-                    if !functions.iter().any(|function| {
-                        Some(function.symbol) == symbol && function.return_type == Type::Number
-                    }) {
-                        return false;
-                    }
+                let Expression::Identifier(identifier) = invocation::callee(call) else {
+                    return false;
+                };
+                let symbol = identifier
+                    .reference_id
+                    .get()
+                    .and_then(|reference| semantic.scoping().get_reference(reference).symbol_id());
+                if !functions.iter().any(|function| {
+                    Some(function.symbol) == symbol && function.return_type == Type::Number
+                }) {
+                    return false;
                 }
             }
             _ => return false,
@@ -740,7 +740,7 @@ pub(crate) fn general_mutable_bindings(
         if matches!(
             closures::unwrapped(invocation::callee(call), invocation::depth(call, 0)),
             Some(Expression::Identifier(_) | Expression::ArrowFunctionExpression(_))
-        ) || math_unary(call, semantic).is_some()
+        ) || object_intrinsics::math_op(call, semantic, 0).is_some()
         {
             continue;
         }
@@ -805,7 +805,7 @@ pub(crate) fn general_mutable_bindings(
                     closures::unwrapped(invocation::callee(call), invocation::depth(call, 0)),
                     Some(Expression::Identifier(_) | Expression::ArrowFunctionExpression(_))
                 )
-                && math_unary(call, semantic).is_none())
+                && object_intrinsics::math_op(call, semantic, 0).is_none())
             .then_some(call.span())
         })
         .collect();

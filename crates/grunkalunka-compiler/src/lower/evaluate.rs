@@ -38,6 +38,7 @@ mod string_template;
 mod tasks;
 mod typeof_name;
 mod values;
+use object_intrinsics::MathOp;
 use tasks::Work;
 pub(super) use values::Mode;
 use values::Value;
@@ -2503,27 +2504,9 @@ impl<'lower_s, 'lower_a> Lowering<'lower_s, 'lower_a> {
                     let result = self.emit_literal_power(node, regions.current(), input, power);
                     values.push(Value::Number(result));
                 }
-                Work::BinaryRight {
-                    node,
-                    right,
-                    depth,
-                    mode,
-                    operator,
-                } => {
-                    let left = values.pop().expect("binary left").number();
-                    work.push(Work::Binary {
-                        node,
-                        left,
-                        operator,
-                    });
-                    work.push(Work::Eval(right, depth, mode));
-                }
-                Work::Binary {
-                    node,
-                    left,
-                    operator,
-                } => {
+                Work::Binary(node, operator) => {
                     let right = values.pop().expect("binary right").number();
+                    let left = values.pop().expect("binary left").number();
                     let result = self.value(Type::Number);
                     Self::push(
                         regions.current(),
@@ -2927,150 +2910,68 @@ impl<'lower_s, 'lower_a> Lowering<'lower_s, 'lower_a> {
                 }
                 Work::MathCall {
                     node,
-                    call,
-                    operator,
+                    op,
+                    args,
                     index,
-                    mut input,
                     depth,
                 } => {
-                    if index == 1 {
-                        input = Some(values.pop().expect("Math argument").number());
-                    }
-                    if index == call.arguments.len() {
-                        let result = self.value(Type::Number);
-                        Self::push(
-                            regions.current(),
-                            node,
-                            Op::Unary {
-                                result,
-                                operator,
-                                input: input.expect("checked Math argument"),
-                            },
-                        );
-                        values.push(Value::Number(result));
-                    } else {
-                        let argument = call.arguments[index].as_expression().ok_or_else(|| {
-                            unsupported(node, "spread call arguments are not admitted")
+                    // Keep snapshots on the ordinary operand stack. A fold
+                    // consumes each pair before evaluating the next argument.
+                    if let Some(actual) = args.get(index) {
+                        let argument = actual.as_expression().ok_or_else(|| {
+                            unsupported(node, "spread call arguments require a dense array literal")
                         })?;
                         work.push(Work::MathCall {
                             node,
-                            call,
-                            operator,
+                            op,
+                            args,
                             index: index + 1,
-                            input,
                             depth,
                         });
-                        work.push(Work::Eval(
-                            argument,
-                            depth,
-                            if index == 0 {
+                        let mode = match op {
+                            MathOp::Fold(operator, _) => {
+                                work.push(Work::Binary(node, operator));
                                 Mode::Numeric
-                            } else {
-                                Mode::Discard
-                            },
-                        ));
-                    }
-                }
-                Work::MathFold {
-                    node,
-                    call,
-                    operator,
-                    index,
-                    mut accumulator,
-                    depth,
-                } => {
-                    if index != 0 {
-                        let right = values.pop().expect("Math fold argument").number();
-                        let result = self.value(Type::Number);
-                        Self::push(
-                            regions.current(),
-                            node,
-                            Op::Binary {
-                                result,
-                                operator,
-                                left: accumulator,
-                                right,
-                            },
-                        );
-                        accumulator = result;
-                    }
-                    if index == call.arguments.len() {
-                        values.push(Value::Number(accumulator));
-                    } else {
-                        let argument = call.arguments[index].as_expression().ok_or_else(|| {
-                            unsupported(node, "spread call arguments are not admitted")
-                        })?;
-                        work.push(Work::MathFold {
-                            node,
-                            call,
-                            operator,
-                            index: index + 1,
-                            accumulator,
-                            depth,
-                        });
-                        work.push(Work::Eval(argument, depth, Mode::Numeric));
-                    }
-                }
-                Work::MathImul {
-                    node,
-                    call,
-                    index,
-                    mut operands,
-                    depth,
-                } => {
-                    // Only the first two arguments participate in imul.
-                    // Surplus expressions still execute after both snapshots.
-                    if index != 0 && index <= 2 {
-                        operands[index - 1] =
-                            Some(values.pop().expect("Math.imul argument").number());
-                    }
-                    if index == call.arguments.len() {
-                        for operand in &mut operands {
-                            if operand.is_none() {
-                                let zero = self.value(Type::Number);
-                                Self::push(
-                                    regions.current(),
-                                    node,
-                                    Op::Constant {
-                                        result: zero,
-                                        value: 0.0,
-                                    },
-                                );
-                                *operand = Some(zero);
                             }
-                        }
-                        let result = self.value(Type::Number);
-                        Self::push(
-                            regions.current(),
-                            node,
-                            Op::Binary {
-                                result,
-                                operator: Binary::Imul,
-                                left: operands[0].expect("filled first imul operand"),
-                                right: operands[1].expect("filled second imul operand"),
-                            },
-                        );
-                        values.push(Value::Number(result));
+                            MathOp::Unary(_) if index >= 1 => Mode::Discard,
+                            MathOp::Imul if index >= 2 => Mode::Discard,
+                            _ => Mode::Numeric,
+                        };
+                        work.push(Work::Eval(argument, depth + actual.depth, mode));
                     } else {
-                        let argument = call.arguments[index].as_expression().ok_or_else(|| {
-                            unsupported(node, "spread call arguments are not admitted")
-                        })?;
-                        work.push(Work::MathImul {
-                            node,
-                            call,
-                            index: index + 1,
-                            operands,
-                            depth,
-                        });
-                        work.push(Work::Eval(
-                            argument,
-                            depth,
-                            if index < 2 {
-                                Mode::Numeric
-                            } else {
-                                Mode::Discard
-                            },
-                        ));
+                        match op {
+                            MathOp::Unary(operator) => {
+                                if index == 0 {
+                                    let value = if matches!(operator, Unary::Clz32) {
+                                        32.0
+                                    } else {
+                                        f64::NAN
+                                    };
+                                    let result = self.value(Type::Number);
+                                    Self::push(
+                                        regions.current(),
+                                        node,
+                                        Op::Constant { result, value },
+                                    );
+                                    values.push(Value::Number(result));
+                                } else {
+                                    work.push(Work::Unary(node, operator));
+                                }
+                            }
+                            MathOp::Imul => {
+                                for _ in index..2 {
+                                    let result = self.value(Type::Number);
+                                    Self::push(
+                                        regions.current(),
+                                        node,
+                                        Op::Constant { result, value: 0.0 },
+                                    );
+                                    values.push(Value::Number(result));
+                                }
+                                work.push(Work::Binary(node, Binary::Imul));
+                            }
+                            MathOp::Fold(_, _) => {}
+                        }
                     }
                 }
                 Work::Sequence {
@@ -4320,6 +4221,30 @@ impl<'lower_s, 'lower_a> Lowering<'lower_s, 'lower_a> {
                     if schedule_selection(work, node, depth, mode)? {
                         continue;
                     }
+                    if let Some((call, op, argument_depth)) =
+                        object_intrinsics::math_call(node, self.semantic, depth)
+                    {
+                        let args = invocation::plain_arguments(&call.arguments);
+                        if call.arguments.len() > 1000 || args.len() > 1000 {
+                            return Err(unsupported(
+                                node,
+                                "at most 1000 Math arguments are admitted",
+                            ));
+                        }
+                        if let MathOp::Fold(_, value) = op {
+                            let result = self.value(Type::Number);
+                            Self::push(regions.current(), node, Op::Constant { result, value });
+                            values.push(Value::Number(result));
+                        }
+                        work.push(Work::MathCall {
+                            node,
+                            op,
+                            args,
+                            index: 0,
+                            depth: argument_depth,
+                        });
+                        continue;
+                    }
                     match node {
                         Expression::StaticMemberExpression(member)
                             if !member.optional && member.property.name == "length" =>
@@ -4391,81 +4316,7 @@ impl<'lower_s, 'lower_a> Lowering<'lower_s, 'lower_a> {
                             if self.schedule_ui_call(node, call, mode, depth, work)? {
                                 continue;
                             }
-                            if let Some((operator, _)) = math_unary(call, self.semantic) {
-                                if call.arguments.is_empty() {
-                                    let result = self.value(Type::Number);
-                                    Self::push(
-                                        regions.current(),
-                                        node,
-                                        Op::Constant {
-                                            result,
-                                            value: if matches!(operator, Unary::Clz32) {
-                                                32.0
-                                            } else {
-                                                f64::NAN
-                                            },
-                                        },
-                                    );
-                                    values.push(Value::Number(result));
-                                    continue;
-                                }
-                                if call.arguments.len() > 1000 {
-                                    return Err(unsupported(
-                                        node,
-                                        "at most 1000 ordinary Math arguments are admitted",
-                                    ));
-                                }
-                                work.push(Work::MathCall {
-                                    node,
-                                    call,
-                                    operator,
-                                    index: 0,
-                                    input: None,
-                                    depth: depth + 1,
-                                });
-                            } else if let Some((operator, identity)) =
-                                math_variadic(call, self.semantic)
-                            {
-                                if call.arguments.len() > 1000 {
-                                    return Err(unsupported(
-                                        node,
-                                        "at most 1000 ordinary Math arguments are admitted",
-                                    ));
-                                }
-                                let accumulator = self.value(Type::Number);
-                                Self::push(
-                                    regions.current(),
-                                    node,
-                                    Op::Constant {
-                                        result: accumulator,
-                                        value: identity,
-                                    },
-                                );
-                                work.push(Work::MathFold {
-                                    node,
-                                    call,
-                                    operator,
-                                    index: 0,
-                                    accumulator,
-                                    depth: depth + 1,
-                                });
-                            } else if math_integer_product(call, self.semantic) {
-                                if call.arguments.len() > 1000 {
-                                    return Err(unsupported(
-                                        node,
-                                        "at most 1000 ordinary Math arguments are admitted",
-                                    ));
-                                }
-                                work.push(Work::MathImul {
-                                    node,
-                                    call,
-                                    index: 0,
-                                    operands: [None; 2],
-                                    depth: depth + 1,
-                                });
-                            } else {
-                                self.schedule_direct_call(node, call, depth, mode, work)?;
-                            }
+                            self.schedule_direct_call(node, call, depth, mode, work)?;
                         }
                         Expression::AssignmentExpression(assignment) => {
                             if matches!(
@@ -4719,13 +4570,8 @@ impl<'lower_s, 'lower_a> Lowering<'lower_s, 'lower_a> {
                             } else {
                                 Mode::Numeric
                             };
-                            work.push(Work::BinaryRight {
-                                node,
-                                right: &binary.right,
-                                depth: depth + 1,
-                                mode,
-                                operator,
-                            });
+                            work.push(Work::Binary(node, operator));
+                            work.push(Work::Eval(&binary.right, depth + 1, mode));
                             work.push(Work::Eval(&binary.left, depth + 1, mode));
                         }
                         _ => {
