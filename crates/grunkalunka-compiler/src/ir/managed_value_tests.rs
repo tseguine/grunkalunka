@@ -60,10 +60,11 @@ fn scalar_number_checks_visible_input_and_numeric_result() {
         assert!(verify_module(&module).is_err(), "mutation {invalid}");
     }
     let literal = crate::compile("export function run(a,b){return Number('2');}", false).unwrap();
-    assert!(!literal.wat.contains("$decimal_powers"));
+    assert!(!literal.wat.contains("(global $inv5"));
     let both =
         crate::compile("export function run(a,b){return Number(String(a));}", false).unwrap();
     assert_eq!(both.wat.matches("(func $ryu_mul_high ").count(), 1);
+    assert_eq!(both.wat.matches("(global $inv5").count(), 1);
 }
 
 #[test]

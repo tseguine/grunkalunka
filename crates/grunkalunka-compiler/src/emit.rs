@@ -2029,16 +2029,16 @@ fn emit_managed_helpers(module: &ir::Module, output: &mut String) {
     });
     if parses_numbers || formats_numbers {
         output.push_str(include_str!("emit/mul_high.wat"));
+        output.push_str(if parses_numbers {
+            include_str!(concat!(env!("OUT_DIR"), "/decimal-tables.wat"))
+        } else {
+            include_str!(concat!(env!("OUT_DIR"), "/ryu-tables.wat"))
+        });
     }
     if parses_numbers {
-        output.push_str(include_str!(concat!(
-            env!("OUT_DIR"),
-            "/decimal-powers.wat"
-        )));
         output.push_str(include_str!("emit/string_number.wat"));
     }
     if formats_numbers {
-        output.push_str(include_str!(concat!(env!("OUT_DIR"), "/ryu-tables.wat")));
         output.push_str(include_str!("emit/ryu.wat"));
         output.push_str(include_str!("emit/number_string.wat"));
     }

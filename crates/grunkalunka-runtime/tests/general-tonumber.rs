@@ -110,6 +110,8 @@ fn stored_string_number_grammar_and_binary64_rounding_match_native_js() {
         "2.4703282292062328e-324",
         "5e-324",
         "2.2250738585072014e-308",
+        // Near a midpoint but resolvable with the shared 125-bit powers.
+        "1.514170812319648e+274",
         "1.7976931348623157e308",
         "1.7976931348623159e308",
     ];

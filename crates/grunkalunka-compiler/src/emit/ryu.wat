@@ -5,11 +5,8 @@
 
 ;; Select the 64-bit window of m * (hi:lo) starting at bit j (64 < j < 128).
 (func $ryu_scale (param $m i64) (param $lo i64) (param $hi i64) (param $j i32) (result i64)
-  (local $add i64) (local $middle i64) (local $top i64)
-  (local.set $add (call $ryu_mul_high (local.get $m) (local.get $lo)))
-  (local.set $middle (i64.add (i64.mul (local.get $m) (local.get $hi)) (local.get $add)))
-  (local.set $top (i64.add (call $ryu_mul_high (local.get $m) (local.get $hi))
-    (i64.extend_i32_u (i64.lt_u (local.get $middle) (local.get $add)))))
+  (local $middle i64) (local $top i64)
+  local.get $m local.get $lo local.get $hi call $ryu_product local.set $middle local.set $top
   (i64.or (i64.shl (local.get $top) (i64.extend_i32_u (i32.sub (i32.const 128) (local.get $j))))
           (i64.shr_u (local.get $middle) (i64.extend_i32_u (i32.sub (local.get $j) (i32.const 64))))))
 

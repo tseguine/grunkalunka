@@ -102,19 +102,37 @@
 ;; n contains the leading (at most 19) significant digits. Compute a lower
 ;; bound h * 2^p by multiplying its normalized bits by a scaled power of ten.
 (func $decimal_value (param $text (ref $gc_key)) (param $first i32) (param $end i32)
-  (param $n i64) (param $digits i32) (param $q i32) (result f64)
+  (param $n i64) (param $digits i32) (param $q i32) (param $tail i32) (result f64)
+  (local $table (ref $ryu_table)) (local $index i32) (local $lo i64) (local $hi i64)
+  (local $middle i64)
   (local $lz i32) (local $h i64) (local $p i32) (local $e i32)
   (local $spacing i32) (local $shift i64) (local $twice i64)
   (local $bits i64) (local $odd i64) (local $distance i64)
-  local.get $q i32.eqz local.get $digits i32.const 19 i32.lt_u i32.and
+  local.get $q i32.eqz local.get $tail i32.eqz i32.and
   if local.get $n f64.convert_i64_u return end
+  ;; The formatter already stores normalized 125-bit powers of five.
+  ;; For q < 0 undo its upward rounding so both tables give a lower bound.
+  local.get $q i32.const 0 i32.lt_s
+  if (result (ref $ryu_table) i32)
+    global.get $inv5 i32.const 0 local.get $q i32.sub
+  else
+    global.get $pow5 local.get $q
+  end
+  local.set $index local.set $table
+  local.get $table local.get $index i32.const 2 i32.mul local.tee $index array.get $ryu_table local.set $lo
+  local.get $table local.get $index i32.const 1 i32.add array.get $ryu_table local.set $hi
+  local.get $q i32.const 0 i32.lt_s
+  if
+    local.get $hi local.get $lo i64.eqz i64.extend_i32_u i64.sub local.set $hi
+    local.get $lo i64.const 1 i64.sub local.set $lo
+  end
   local.get $n i64.clz i32.wrap_i64 local.set $lz
   local.get $n local.get $lz i64.extend_i32_u i64.shl
-  global.get $decimal_powers local.get $q i32.const 342 i32.add array.get $decimal_table
-  call $ryu_mul_high local.set $h
-  ;; build.rs checks floor(log2(10^q)) for the complete table.
+  local.get $lo local.get $hi call $ryu_product local.set $middle local.set $h
+  ;; h + middle / 2^64 is the product divided by 2^128. The table
+  ;; significand has its leading bit at 124. build.rs checks the exponent.
   local.get $q i32.const 1741647 i32.mul i32.const 19 i32.shr_s
-  i32.const 2 i32.add local.get $lz i32.sub local.set $p
+  i32.const 4 i32.add local.get $lz i32.sub local.set $p
   local.get $p i32.const 63 i32.add local.get $h i64.clz i32.wrap_i64 i32.sub local.set $e
   local.get $e i32.const 1023 i32.gt_s if f64.const inf return end
   ;; Keep one guard bit below the unit in the last place. Subnormals
@@ -128,16 +146,24 @@
   local.get $spacing i32.const 1074 i32.add i64.extend_i32_u i64.const 52 i64.shl
   local.get $twice i64.const 1 i64.shr_u i64.add local.set $bits
 
-  ;; Rounding the table and the product down costs less than two units
-  ;; of h. A discarded decimal tail requires 19 digits, so lz <= 4 and
-  ;; its contribution is below 2^4 * 1/2 = 8. Only one midpoint can be
-  ;; within that interval, since h has at least 62 significant bits.
+  ;; The product and table truncations together cost less than two
+  ;; units of the middle limb. A nonzero discarded tail can add less
+  ;; than 2^4 * 1/8 = 2 units of h (19 digits imply lz <= 4). Only
+  ;; one midpoint can lie in this interval, as h has at least 60 bits.
   local.get $twice i64.const 1 i64.or local.tee $odd local.get $shift i64.shl
   local.get $h i64.sub local.set $distance
   local.get $distance i64.const 0 i64.lt_s
+  local.get $distance i64.eqz
+  local.get $middle i64.const 0 i64.ne local.get $tail i32.or i32.and i32.or
   if (result i32) i32.const 1
   else
-    local.get $distance i64.const 10 i64.ge_s
+    ;; With no tail, even a one-unit gap is decisive unless the middle
+    ;; limb is all ones. Reserve exact expansion for genuine ambiguity.
+    local.get $distance i64.const 4 i64.ge_s
+    local.get $tail i32.eqz
+    local.get $distance i64.const 1 i64.gt_s
+    local.get $distance i64.const 1 i64.eq local.get $middle i64.const -1 i64.ne i32.and i32.or
+    i32.and i32.or
     if (result i32) i32.const 0
     else
       local.get $text local.get $first local.get $end local.get $digits local.get $q i32.add
@@ -184,7 +210,7 @@
 
 (func $decimal_parse (param $text (ref $gc_key)) (param $pos i32) (param $end i32) (result f64)
   (local $first i32) (local $last i32) (local $unit i32) (local $dot i32)
-  (local $seen i32) (local $digits i32) (local $n i64) (local $q i64)
+  (local $tail i32) (local $seen i32) (local $digits i32) (local $n i64) (local $q i64)
   (local $negative i32) (local $exponent i64)
   block $mantissa_done
     loop $mantissa
@@ -198,7 +224,9 @@
         i32.const 1 local.set $seen
         local.get $q local.get $dot i64.extend_i32_u i64.sub local.set $q
         local.get $digits i32.const 19 i32.eq
-        if local.get $q i64.const 1 i64.add local.set $q
+        if
+          local.get $unit if i32.const 1 local.set $tail end
+          local.get $q i64.const 1 i64.add local.set $q
         else
           local.get $digits i32.eqz if local.get $pos local.set $first end
           local.get $n i64.const 10 i64.mul local.get $unit i64.extend_i32_u i64.add
@@ -241,7 +269,7 @@
   if f64.const 0 return end
   local.get $q i64.const 308 i64.gt_s if f64.const inf return end
   local.get $text local.get $first local.get $last local.get $n local.get $digits
-  local.get $q i32.wrap_i64 call $decimal_value)
+  local.get $q i32.wrap_i64 local.get $tail call $decimal_value)
 
 (func $gc_to_number (param $value (ref null $gc_value)) (result f64)
   (local $text (ref $gc_key)) (local $start i32) (local $end i32)

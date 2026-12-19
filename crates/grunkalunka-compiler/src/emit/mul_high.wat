@@ -15,3 +15,12 @@
   (i64.add (i64.mul (local.get $ah) (local.get $bh))
     (i64.add (i64.shr_u (local.get $t) (i64.const 32))
              (i64.shr_u (local.get $middle) (i64.const 32)))))
+
+;; Upper two limbs of m * (hi:lo), shared by formatting and parsing.
+(func $ryu_product (param $m i64) (param $lo i64) (param $hi i64) (result i64 i64)
+  (local $add i64) (local $middle i64) (local $top i64)
+  (local.set $add (call $ryu_mul_high (local.get $m) (local.get $lo)))
+  (local.set $middle (i64.add (i64.mul (local.get $m) (local.get $hi)) (local.get $add)))
+  (local.set $top (i64.add (call $ryu_mul_high (local.get $m) (local.get $hi))
+    (i64.extend_i32_u (i64.lt_u (local.get $middle) (local.get $add)))))
+  local.get $top local.get $middle)
