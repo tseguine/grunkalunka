@@ -46,3 +46,14 @@ literalNumericPrograms.push(['literal-number-math-type-argument-original', '', '
   sourceJS: "export function run(a,b){return Math.abs('1');}",
   sourceTS: "export function run(a,b){return Math.abs<never>('1');}",
 }]);
+
+// These exact sources now execute with runtime UTF-16 operands.
+export const runtimeNumericPrograms = [
+  ['math-clz32-runtime-string', "export function run(a,b){const s=a?'1':'2';return Math.clz32(s);}"],
+  ['math-fround-runtime-string', "export function run(a,b){const s=a?'1':'2';return Math.fround(s);}"],
+  ['math-imul-runtime-string', "export function run(a,b){const s=a?'1':'2';return Math.imul(s,a);}"],
+  ['math-min-runtime-string', "export function run(a,b){const s=a?'1':'2';return Math.min(s,a);}"],
+  ['runtime-number-remainder', 'export function run(a,b) { const s=b?"2":"3";return a%s; }'],
+  ['runtime-number-unary', 'export function run(a,b) {const s=a?"1":"2";return +s;}'],
+  ['runtime-number-round-trip', 'export function run(a,b) { return Number(String(a)); }'],
+].map(([id, source]) => [id, '', '', undefined, undefined, { sourceJS: source, sourceTS: source }]);

@@ -1581,7 +1581,7 @@ mod string_computed_selection_tests {
                 "const o={x:''};({[a>>>0]:o.x='?'}='text');return o.x.length;",
                 true,
             ),
-            ("let x;({[a>>>0]:x}='123');return +x;", false),
+            ("let x;({[a>>>0]:x}='123');return +x;", true),
             ("let x='';({[a>>>0]:x}='text');return x.length;", false),
             // A numeric source key now uses the guest ToPropertyKey path.
             ("let x;({[a]:x}='text');return a;", true),

@@ -1589,8 +1589,8 @@ Strings with unsigned numeric syntax. They select UTF-16 code units (including
 individual surrogate halves), with Undefined outside the string. Lazy defaults
 and saved RHS/key/reference ordering use the same cursor as object/Array sources.
 String object-rest copying preserves exclusions for both unsigned indices and proven String keys.
-The existing projections still require a proven String before String-only operations;
-numeric conversion of boxed Strings is outside this admission change.
+String-only operations still require a proven String. Numeric conversion
+also accepts the possible Undefined result of an out-of-range index.
 
 
 Object-rest assignment from a source-proven String copies its enumerable UTF-16
@@ -1749,18 +1749,32 @@ compound assignments, and `&&=`, `||=`, and `??=`. A property reference keeps
 its receiver and key across RHS effects and awaits. Logical RHS expressions run
 only when the saved value selects the assignment.
 
-The unshadowed `Number` function converts String literals and untagged template
-literals without substitutions. Loose equality with a source-proven Number
-uses the same conversion in either operand order. Relational comparisons with
-a Number also use numeric order, while two Strings use UTF-16 lexicographic order. ECMAScript whitespace, signed
-zero, decimal exponents and unsigned radix prefixes use their numeric values.
-Malformed spellings produce NaN. Surplus call arguments still run in order.
+The pristine `Number` function converts Undefined, Null, Boolean, Number
+and String values. `Number()` returns positive zero and `Number(undefined)`
+returns NaN. The first argument is saved while surplus arguments evaluate
+in source order, including across suspension. Object coercion and boxed
+Number construction remain outside this conversion.
 
-Unary numeric operators, non-additive numeric binary and compound operators,
-and the supported unary Math calls also convert literal String operands.
-Conditional and comma expressions can select literals at runtime. Only
-the chosen branch evaluates, and a comma prefix runs before conversion.
-The ordinary `+` and `+=` operations retain String concatenation semantics.
+Unary numeric operators, non-additive numeric binary operators, numeric
+compound assignment right operands and supported Math calls share this
+conversion. A literal can be folded at compile time. Stored Strings and
+mixed scalar values use their runtime kind in the guest. The ordinary
+`+` and `+=` operations retain String concatenation semantics.
+
+The guest parses UTF-16 directly, including ECMAScript whitespace, signed
+zero, Infinity, decimal exponents and unsigned binary, octal and hexadecimal
+prefixes. Empty or whitespace-only text produces positive zero. Malformed
+text produces NaN. The decimal parser uses a bounded estimate from the
+leading 19 significant digits. If the estimate straddles a rounding
+boundary, it compares the original digits against the exact midpoint
+and resolves ties to even. Long inputs and exact comparisons still
+consume the ordinary guest fuel budget.
+
+Relational comparisons order two Strings lexicographically by UTF-16
+code units and compare other supported scalar pairs numerically. Loose
+equality preserves String equality for two Strings and equates Null and
+Undefined only with each other or themselves. Both operands evaluate
+once, left to right, before the runtime choice of comparison.
 
 Calling the unshadowed `String` function applies the same primitive conversion.
 No arguments produce the empty String. Subsequent arguments still run in order
@@ -1788,12 +1802,6 @@ and subsequent assignments retain the original receiver and key.
 Lexical binding patterns also share primitive-key conversion, including nested
 records, rest exclusions, and per-iteration bindings. Member targets in
 `for...of` and `for...in` evaluate the receiver and computed key on each visit.
-
-The pristine `Number` function accepts the four scalar primitive kinds.
-`Number()` returns positive zero, while `Number(undefined)` returns NaN.
-The selected input is saved while additional arguments evaluate, including
-across suspension. String parsing, reference coercion and boxed Number
-construction remain outside this conversion.
 
 Calling the pristine `Boolean` function applies the language truthiness rules
 to the saved first argument. Omission produces false, and surplus arguments

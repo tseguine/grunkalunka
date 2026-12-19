@@ -1279,9 +1279,7 @@ fn unimplemented_string_operations_and_reference_frames_reject_explicitly() {
     for body in [
         "return 'text';",
         "const s='text';return s[0];",
-        "const s=a?'1':'2';return +s;",
         "return 1+'x';",
-        "const s=a?'0':'1';return s==0?a:b;",
         "const s='x';s[0]='z';return a;",
         "const s='x';return s.toUpperCase();",
         "const s='x';const f=()=>s;return f();",
@@ -1647,5 +1645,81 @@ fn numeric_string_index_preserves_property_key_semantics_and_snapshots() {
         "export function run(a,b){const text='abc';const handle=()=>text[a];return handle()==='a'?1:0;}",
     ] {
         compare_sources(s, s);
+    }
+}
+
+#[test]
+fn runtime_strings_in_scalar_coercion_and_comparisons() {
+    for body in [
+        "const s=b?\"3\":\"4\";return a==s?1:0;",
+        "const s=b?\"3\":\"4\";return a<s?1:0;",
+        "const s=b?\"4\":\"5\";return a==s?1:0;",
+        "const o={n:a};o.n='text';return o.n==b?1:0;",
+        "const o={flag:true};o.flag='text';return o.flag==true?1:0;",
+        "const o={x:'text'};return o.x==a?1:0;",
+        "const o={x:a?'text':false};return o.x=='text'?1:0;",
+        "const o={x:'text'};delete o.x;return o.x=='text'?1:0;",
+        "const o={x:a?'text':null};const undefined=b;return o.x==undefined?1:0;",
+        "const o={x:'text'};const sentinel=a?null:b;return o.x==sentinel?1:0;",
+        "const o={v:a?'1':true};return +o.v;",
+        "const d=Object.create(null);const k='x';d[k]=a?'text':b;return +d[k];",
+        "const s=a?'1':'2';return +s;",
+        "const s=a?'0':'1';return s==0?a:b;",
+        "let x;({[a>>>0]:x}='123');return +x;",
+        "const s=a?'2':b;return Number(s);",
+        "const s=a?'0':'1';return Number(`1${s}`);",
+        "let x=a;const s=a?'0':'1';x*=s;return x;",
+        "const s=a?'0':'1';return Number(s,a=b)+a;",
+        "const s=a?'2':'3';return ~s+(s<<1);",
+        "const s=a?'2':'3';return (s+'1')*2;",
+        "const s=a?'1':'2';return Math.abs(s);",
+        "const x=a?'20':2,y=b?'3':null;return (x<y?1:0)+(x==y?2:0)+(x===y?4:0);",
+        "const x=a?'':null,y=b?false:undefined;return (x==y?1:0)+(x!=y?2:0);",
+        "let x='2';const r=x<(x='12',10);return r?+x:0;",
+        "const x=a?'not numeric':'-1';return (x>=b?1:0)+(b<=x?2:0);",
+    ] {
+        let source = format!("export function run(a,b) {{{body}}}");
+        compare_sources(&source, &source);
+    }
+    for op in ["<", "<=", ">", ">="] {
+        for (prefix, left, right) in [
+            ("", "'a'", "null"),
+            ("const o={s:a?'a':b};", "o.s", "'b'"),
+            ("const o={s:'a'};delete o.s;", "o.s", "'b'"),
+            ("const o={s:'a'};o.s=b;", "o.s", "'b'"),
+        ] {
+            let source =
+                format!("export function run(a,b){{{prefix}return {left}{op}{right}?1:0;}}");
+            compare_sources(&source, &source);
+        }
+    }
+}
+
+#[test]
+fn runtime_string_number_erases_type_claims() {
+    for (js, ts) in [
+        (
+            "const s=b?\"3\":\"4\";return s<a?1:0;",
+            "const s=b?\"3\":\"4\";return (s as number)<a?1:0;",
+        ),
+        (
+            "const o={flag:'text'};return +o.flag;",
+            "const o={flag:'text'};return +(o.flag as boolean);",
+        ),
+        (
+            "const o={v:a?'1':false};return +o.v;",
+            "const o={v:a?'1':false};return +(o.v as number);",
+        ),
+        (
+            "const o={x:'text'};return o.x==a?1:0;",
+            "const o={x:'text'};return o.x==(a as unknown as null)?1:0;",
+        ),
+        (
+            "const d=Object.create(null);d.x='text';const k='x';return +d[k];",
+            "const d=Object.create(null);d.x='text';const k='x';return +(d[k] as number);",
+        ),
+    ] {
+        let source = |body: &str| format!("export function run(a,b) {{{body}}}");
+        compare_sources(&source(js), &source(ts));
     }
 }

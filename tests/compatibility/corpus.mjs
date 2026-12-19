@@ -181,7 +181,7 @@ import { mutableGeneralLocals } from './mutable-general-locals.mjs';
 
 import { selectedInstancePrograms, selectedInstanceRejected } from './selected-instanceof.mjs';
 
-import { literalNumericPrograms } from './literal-numeric-operands.mjs';
+import { literalNumericPrograms, runtimeNumericPrograms } from './literal-numeric-operands.mjs';
 
 import { localExportEntries } from './module-entries.mjs';
 
@@ -191,7 +191,7 @@ import { unreachableCopyPrograms } from './unreachable-copies.mjs';
 import { unreachableNumberPrograms } from './unreachable-number-values.mjs';
 import { unreachableDeclarationPrograms } from './unreachable-declaration-lists.mjs';
 
-export const corpusVersion = 236;
+export const corpusVersion = 237;
 export const externalSources = [typescriptSource, test262Source, benchmarkSource];
 
 const expressions = [
@@ -313,7 +313,7 @@ programs.push(['array-brand-literal-spread', spreadBrandBody, spreadBrandBody, 1
   sourceTS: `export function run(a:number,b:number):number{${spreadBrandBody}}`,
 }]);
 programs.push(...selectedInstancePrograms);
-programs.push(...literalNumericPrograms);
+programs.push(...literalNumericPrograms, ...runtimeNumericPrograms);
 programs.push(...reducedEntryArityPrograms);
 programs.push(...bigintComparisonPrograms);
 programs.push(...localExportEntries);
@@ -466,10 +466,6 @@ export const rejected = [
   ...numericCallsRejected,
   ...numericMathAbsRejected,
   ...numericMathUnaryRejected,
-  ['math-clz32-runtime-string', "export function run(a,b){const s=a?'1':'2';return Math.clz32(s);}"],
-  ['math-fround-runtime-string', "export function run(a,b){const s=a?'1':'2';return Math.fround(s);}"],
-  ['math-imul-runtime-string', "export function run(a,b){const s=a?'1':'2';return Math.imul(s,a);}"],
-  ['math-min-runtime-string', "export function run(a,b){const s=a?'1':'2';return Math.min(s,a);}"],
   ...discardedValuesRejected,
   ...constBooleanRejected,
   ...numericBooleanUnaryRejected,

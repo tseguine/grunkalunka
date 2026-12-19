@@ -76,7 +76,7 @@ fn boolean_projection_and_await_preserve_proven_primitive_origins() {
             "export function run(a,b){const o={flag:'text'};return +(o.flag as boolean);}",
             true
         )
-        .is_err()
+        .is_ok()
     );
 }
 
@@ -99,7 +99,7 @@ fn boolean_loose_equality_accepts_proven_primitive_pairs() {
         ),
         (
             "const o={flag:true};o.flag='text';return o.flag==true?1:0;",
-            false,
+            true,
         ),
     ] {
         let source = format!("export function run(a,b){{{body}}}");
@@ -162,7 +162,7 @@ fn boxed_number_loose_equality_accepts_proven_primitive_pairs() {
         ("const o={n:a?b:false};return o.n==b?1:0;", true),
         ("const o={n:a};delete o.n;return o.n==b?1:0;", true),
         ("const o={};return o.n==b?1:0;", true),
-        ("const o={n:a};o.n='text';return o.n==b?1:0;", false),
+        ("const o={n:a};o.n='text';return o.n==b?1:0;", true),
     ] {
         let source = format!("export function run(a,b){{{body}}}");
         for typed in [false, true] {
@@ -214,7 +214,7 @@ fn reference_loose_equality_requires_two_known_reference_operands() {
 }
 
 #[test]
-fn managed_loose_equality_requires_nullish_or_string_pair_proofs() {
+fn managed_loose_equality_accepts_scalar_pairs() {
     for (body, admitted) in [
         ("const o={x:null};return o.x==null?1:0;", true),
         ("const o={};return undefined==o.x?1:0;", true),
@@ -224,18 +224,18 @@ fn managed_loose_equality_requires_nullish_or_string_pair_proofs() {
             "const o={x:'text'};const sentinel=a?null:undefined;return sentinel!=o.x?1:0;",
             true,
         ),
-        ("const o={x:'text'};return o.x==a?1:0;", false),
+        ("const o={x:'text'};return o.x==a?1:0;", true),
         ("const o={x:'text'};return o.x=='text'?1:0;", true),
         ("return 'x'!='y'?1:0;", true),
         ("let x='old';return x==(x='new','old')?1:0;", true),
-        ("const o={x:a?'text':false};return o.x=='text'?1:0;", false),
+        ("const o={x:a?'text':false};return o.x=='text'?1:0;", true),
         (
             "const o={x:'text'};delete o.x;return o.x=='text'?1:0;",
-            false,
+            true,
         ),
         (
             "const o={x:a?'text':null};const undefined=b;return o.x==undefined?1:0;",
-            false,
+            true,
         ),
         (
             "const o={x:null};const undefined=b;return o.x==undefined?1:0;",
@@ -243,7 +243,7 @@ fn managed_loose_equality_requires_nullish_or_string_pair_proofs() {
         ),
         (
             "const o={x:'text'};const sentinel=a?null:b;return o.x==sentinel?1:0;",
-            false,
+            true,
         ),
     ] {
         let source = format!("export function run(a,b){{{body}}}");
@@ -260,7 +260,7 @@ fn managed_loose_equality_requires_nullish_or_string_pair_proofs() {
             "export function run(a,b){const o={x:'text'};return o.x==(a as unknown as null)?1:0;}",
             true
         )
-        .is_err()
+        .is_ok()
     );
     assert!(
         crate::compile(
@@ -271,7 +271,7 @@ fn managed_loose_equality_requires_nullish_or_string_pair_proofs() {
     );
 }
 #[test]
-fn string_relational_operators_distinguish_string_pairs_and_numeric_literals() {
+fn string_relational_operators_accept_mixed_scalars() {
     for operator in ["<", "<=", ">", ">="] {
         for (prefix, left, right, admitted) in [
             ("", "'a'", "'b'", true),
@@ -279,10 +279,10 @@ fn string_relational_operators_distinguish_string_pairs_and_numeric_literals() {
             ("const [s]=['a'];", "s", "'b'", true),
             ("const f=x=>x;", "f('a')", "'b'", true),
             ("", "a", "'b'", true),
-            ("", "'a'", "null", false),
-            ("const o={s:a?'a':b};", "o.s", "'b'", false),
-            ("const o={s:'a'};delete o.s;", "o.s", "'b'", false),
-            ("const o={s:'a'};o.s=b;", "o.s", "'b'", false),
+            ("", "'a'", "null", true),
+            ("const o={s:a?'a':b};", "o.s", "'b'", true),
+            ("const o={s:'a'};delete o.s;", "o.s", "'b'", true),
+            ("const o={s:'a'};o.s=b;", "o.s", "'b'", true),
             ("const f=()=>{if(a)return 'a';};", "f()", "'b'", false),
         ] {
             let source =
@@ -311,7 +311,7 @@ fn boxed_primitive_projection_requires_only_represented_primitive_origins() {
         ("const o={v:a?true:null};return +o.v;", true),
         ("const o={v:a?true:undefined};return o.v==1?1:0;", true),
         ("const [v]=[a?true:b];return +v;", true),
-        ("const o={v:a?'1':true};return +o.v;", false),
+        ("const o={v:a?'1':true};return +o.v;", true),
         ("const o={v:a?{}:false};return +o.v;", false),
         ("const o={v:a?(()=>b):false};return +o.v;", false),
         ("const o={v:a?true:b};return o.v;", false),
@@ -338,7 +338,7 @@ fn boxed_primitive_projection_requires_only_represented_primitive_origins() {
             "export function run(a,b){const o={v:a?'1':false};return +(o.v as number);}",
             true
         )
-        .is_err()
+        .is_ok()
     );
 }
 #[test]
@@ -376,7 +376,7 @@ fn dictionary_scalar_reads_require_primitive_value_domains_and_string_keys() {
         ),
         (
             "const d=Object.create(null);const k='x';d[k]=a?'text':b;return +d[k];",
-            false,
+            true,
         ),
         (
             "const d=Object.create(null);d.x=a;d.self=d;const k='x';return +d[k];",
@@ -401,5 +401,5 @@ fn dictionary_scalar_reads_require_primitive_value_domains_and_string_keys() {
         }
     }
     let source = "export function run(a,b){const d=Object.create(null);d.x='text';const k='x';return +(d[k] as number);}";
-    assert!(crate::compile(source, true).is_err());
+    assert!(crate::compile(source, true).is_ok());
 }

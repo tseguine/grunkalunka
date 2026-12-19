@@ -382,6 +382,7 @@ fn helpers_evaluate_and_ignore_surplus_arguments() {
 fn known_local_arrows_preserve_primitive_inputs() {
     compare_helper_sources(&[
         "export function run(a,b){const f=x=>+x;return f(null);}",
+        "export function run(a,b){const f=x=>+x;return f('text');}",
         "export function run(a,b){const f=x=>+x;return f(undefined);}",
         "export function run(a,b){const f=x=>+x;return f(true)+f(false);}",
         "export function run(a,b){const f=x=>x===null?1:2;return f(null);}",
@@ -435,7 +436,6 @@ fn local_call_type_arguments_preserve_numeric_and_primitive_execution() {
 fn local_primitive_inputs_keep_existing_call_and_result_guards() {
     for source in [
         "export function run(a,b){const f=x=>+x;return f(...a);}",
-        "export function run(a,b){const f=x=>+x;return f('text');}",
         "export function run(a,b){const f=x=>+x;return f({});}",
         "export function run(a,b){const f=x=>+x;return f([]);}",
         "export function run(a,b){const f=x=>+x;return f(null,missing);}",
@@ -683,6 +683,7 @@ fn bitwise_not_converts_primitive_operands() {
     let mut sources = vec!["export function run(a,b) { return ~null; }".to_string()];
     for body in [
         "return ~\"3\";",
+        "const s=b?\"2\":\"3\";return ~s;",
         "return ~undefined;",
         "return ~true;",
         "return ~false;",
@@ -711,7 +712,6 @@ fn bitwise_not_converts_primitive_operands() {
 #[test]
 fn bitwise_not_keeps_unsupported_operand_and_binding_guards() {
     for body in [
-        "const s=b?\"2\":\"3\";return ~s;",
         "return ~({});",
         "return ~1n;",
         "return ~(()=>a);",
@@ -748,6 +748,7 @@ fn binary_bitwise_converts_primitive_operands() {
         }
         for body in [
             format!("return a{operator}(b**2);"),
+            format!("return a{operator}(a+\"3\");"),
             format!("let x=a;return x{operator}(x=false,b);"),
             format!("let x=null;return x{operator}(x=a,b);"),
             format!("let x=a?null:undefined;return x{operator}b;"),
@@ -781,7 +782,6 @@ fn binary_bitwise_primitive_inputs_keep_unsupported_operand_guards() {
         for body in [
             format!("return a{operator}missing;"),
             format!("return a{operator}(b**a);"),
-            format!("return a{operator}(a+\"3\");"),
         ] {
             let source = format!("export function run(a,b){{{body}}}");
             for ts in [false, true] {
@@ -856,6 +856,7 @@ fn unary_math_evaluates_surplus_arguments() {
             ));
         }
         for body in [
+            format!("const s=a?'2':'3';return Math.{method}(s,a);"),
             format!("return Math.{method}?.(a,b);"),
             format!("return Math.{method}?.();"),
             format!("return Math[\"{method}\"]();"),
@@ -895,7 +896,6 @@ fn unary_math_surplus_arguments_keep_width_type_and_namespace_guards() {
         compare_helper_sources(&[&plain, &literal]);
         for body in [
             format!("return Math.{method}(a,{extras},b);"),
-            format!("const s=a?'2':'3';return Math.{method}(s,a);"),
             format!("return Math.{method}({{}},a);"),
             format!("return Math.{method}(1n,a);"),
             format!("return Math.{method}(()=>a,b);"),

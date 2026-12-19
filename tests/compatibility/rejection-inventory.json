@@ -289,7 +289,7 @@
     {
       "id": "string-values",
       "kind": "open-requirement",
-      "assessment": "String literals supply numeric operands to unary and binary numeric operators and supported unary Math calls. Runtime String conversions and nonnumeric String results remain guarded where the numeric interface cannot represent them.",
+      "assessment": "Runtime Strings can supply numeric operands and participate in scalar comparisons. The numeric interface cannot directly return a String.",
       "evidence": [
         {
           "source": "https://tc39.es/ecma262/multipage/ecmascript-language-expressions.html#sec-addition-operator-plus",
@@ -4646,34 +4646,6 @@
       "sourceMode": "module-strict",
       "sourceSha256": "45a0edd351fc047b852f91121ff15ed46008427f0b1095fe01645b7ff43e899c",
       "group": "expression-depth"
-    },
-    {
-      "id": "math-clz32-runtime-string",
-      "extension": "js",
-      "sourceMode": "module-strict",
-      "sourceSha256": "46705916697baf42903f3edcb811b14cf1b4cedd308ec8973d2841f038fc08d8",
-      "group": "string-values"
-    },
-    {
-      "id": "math-fround-runtime-string",
-      "extension": "js",
-      "sourceMode": "module-strict",
-      "sourceSha256": "7dbdc57dc53730303479e526198725bd2002c0b7fb759acb9aa00834d1679fed",
-      "group": "string-values"
-    },
-    {
-      "id": "math-imul-runtime-string",
-      "extension": "js",
-      "sourceMode": "module-strict",
-      "sourceSha256": "75191cdc631e039b464b87fca299afae16071d4f165c57ec79a5fcb3ac979fa2",
-      "group": "string-values"
-    },
-    {
-      "id": "math-min-runtime-string",
-      "extension": "js",
-      "sourceMode": "module-strict",
-      "sourceSha256": "9f5ff02005a6c28be62d2b2fa6888c2d17f40580feabc18b813aca71791baec2",
-      "group": "string-values"
     },
     {
       "id": "discarded-global",

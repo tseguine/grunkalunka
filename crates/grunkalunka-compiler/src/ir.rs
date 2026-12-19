@@ -663,6 +663,18 @@ pub(crate) enum Op {
         input: ValueId,
         numbers: bool,
     },
+    // ToNumber for a managed scalar, including a runtime UTF-16 String.
+    ManagedScalarNumber {
+        result: ValueId,
+        input: ValueId,
+    },
+    // Abstract equality or a relational test where either scalar may be a String.
+    ManagedScalarCompare {
+        result: ValueId,
+        operator: Compare,
+        left: ValueId,
+        right: ValueId,
+    },
     ManagedStringLength {
         result: ValueId,
         input: ValueId,
@@ -1803,7 +1815,8 @@ impl Verifier<'_> {
                     .map_err(|_| invalid(span, "managed String exceeds Wasm32 length"))?;
                 self.define(*result, Type::ManagedValue, visible, span)?;
             }
-            Op::ManagedStringLength { result, input } => {
+            Op::ManagedStringLength { result, input }
+            | Op::ManagedScalarNumber { result, input } => {
                 self.value(*input, Type::ManagedValue, visible, span)?;
                 self.define(*result, Type::Number, visible, span)?;
             }
@@ -1988,6 +2001,12 @@ impl Verifier<'_> {
                 result,
                 left,
                 right,
+            }
+            | Op::ManagedScalarCompare {
+                result,
+                left,
+                right,
+                ..
             }
             | Op::ManagedStringCompare {
                 result,

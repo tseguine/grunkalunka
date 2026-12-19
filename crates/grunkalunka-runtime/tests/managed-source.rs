@@ -489,6 +489,7 @@ fn relational_literal_strings_use_numeric_order_with_number_operands() {
 fn number_calls_convert_scalar_values_and_evaluate_all_arguments() {
     for body in [
         "return Number(a?'3':'4');",
+        "const s=a?'3':'4';return Number(s);",
         "let n=0;const x=Number((n++,a)?(n+=3,'-0'):(n+=7,'0x10'),n++);return (x|0)+n;",
         "let n=0;const x=+(a?(n++,'2'):(n+=2,b));return x+n;",
         "return ~(a?'0x10':'-0');",
@@ -508,11 +509,7 @@ fn number_calls_convert_scalar_values_and_evaluate_all_arguments() {
         let source = format!("export function run(a,b){{{body}}}");
         common::compare_sources(&source, &source);
     }
-    for body in [
-        "return Number({});",
-        "const s=a?'3':'4';return Number(s);",
-        "return +new Number(a);",
-    ] {
+    for body in ["return Number({});", "return +new Number(a);"] {
         let source = format!("export function run(a,b){{{body}}}");
         assert!(
             grunkalunka_compiler::compile(&source, false).is_err(),
