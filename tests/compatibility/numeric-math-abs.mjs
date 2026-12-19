@@ -22,6 +22,10 @@ const cases = [
 ];
 export const numericMathAbs=cases.map(([id,body])=>[`math-abs-${id}`,body,body]);
 function full(id,sourceJS,sourceTS=sourceJS){numericMathAbs.push([`math-abs-${id}`,'','',undefined,undefined,{sourceJS,sourceTS}]);}
+full('computed','export function run(a,b) { return Math["abs"](a); }');
+full('optional-member','export function run(a,b) { return Math?.abs(a); }');
+full('optional-call','export function run(a,b) { return Math.abs?.(a); }');
+full('wrapped-callee','export function run(a,b) { return (Math.abs)(a); }');
 full('extra','export function run(a,b) { return Math.abs(a,b); }');
 full('missing','export function run(a,b) { return Math.abs(); }');
 for(const [id,first] of [['boolean','true'],['null','null'],['undefined','undefined']])full(id,`export function run(a,b) { return Math.abs(${first}); }`);
@@ -47,8 +51,6 @@ for(const [id,body] of [
  ['self-tdz','let Math=Math.abs(a); return Math;'],
  ['forward-tdz','const x=Math.abs(a); let Math=b; return x;'],
  ['unselected-shadow','let Math=a; return 1?a:Math.abs(b);'],
- ['computed','return Math["abs"](a);'], ['optional-member','return Math?.abs(a);'],
- ['optional-call','return Math.abs?.(a);'], ['wrapped-callee','return (Math.abs)(a);'],
  ['constructor','return new Math.abs(a);'], ['first-class','return Math.abs;'],
  ['alias','const f=Math.abs; return f(a);'],
  ['object','return Math.abs({});'], ['bigint','return Math.abs(1n);'],

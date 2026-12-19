@@ -58,21 +58,6 @@ fn math_clz32_counts_leading_zero_bits_after_numeric_conversion() {
 }
 
 #[test]
-fn math_clz32_rejects_dynamic_and_spread_invocations() {
-    for body in [
-        "return Math['clz32'](a);",
-        "return Math.clz32(...[a]);",
-        "return Math.clz32?.(a);",
-        "const s=a?'1':'2';return Math.clz32(s);",
-    ] {
-        let source = format!("export function run(a,b){{{body}}}");
-        for typed in [false, true] {
-            assert!(compile(&source, typed).is_err(), "{source}");
-        }
-    }
-}
-
-#[test]
 fn math_fround_preserves_float32_rounding_signed_zero_and_source_order() {
     compare_helper_sources(&[
         "export function run(a,b){return Math.fround('3');}",
@@ -106,21 +91,6 @@ fn math_fround_preserves_float32_rounding_signed_zero_and_source_order() {
 }
 
 #[test]
-fn math_fround_retains_unrepresented_call_guards() {
-    for body in [
-        "return Math['fround'](a);",
-        "return Math.fround(...[a]);",
-        "return Math.fround?.(a);",
-        "const s=a?'1':'2';return Math.fround(s);",
-    ] {
-        let source = format!("export function run(a,b){{{body}}}");
-        for typescript in [false, true] {
-            assert!(compile(&source, typescript).is_err(), "{source}");
-        }
-    }
-}
-
-#[test]
 fn math_imul_matches_32bit_wraparound_with_primitive_number_inputs() {
     compare_helper_sources(&[
         "export function run(a,b){return Math.imul('2',a);}",
@@ -143,22 +113,6 @@ fn math_imul_matches_32bit_wraparound_with_primitive_number_inputs() {
         "export function run(a,b){let first=a;const value=Math.imul(first,(first=b),first);return value+first;}",
         "export function run(a,b){return Math.imul(Math.min(a,b),Math.max(a,b));}",
     ]);
-}
-
-#[test]
-fn math_imul_rejects_dynamic_and_spread_invocations() {
-    for body in [
-        "return Math['imul'](a,b);",
-        "return Math.imul(...[a,b]);",
-        "return Math.imul(a,...[b]);",
-        "return Math.imul?.(a,b);",
-        "const s=a?'1':'2';return Math.imul(s,a);",
-    ] {
-        let source = format!("export function run(a,b){{{body}}}");
-        for ts in [false, true] {
-            assert!(compile(&source, ts).is_err(), "{source}");
-        }
-    }
 }
 
 #[test]
@@ -190,18 +144,49 @@ fn math_min_and_max_preserve_js_number_order_and_signed_zero() {
 }
 
 #[test]
-fn math_minmax_reject_unrepresented_dynamic_and_spread_calls() {
-    for body in [
-        "return Math['min'](a,b);",
-        "return Math.max(...[a,b]);",
-        "return Math.min(a,...[b]);",
-        "return Math.max?.(a,b);",
-        "const s=a?'1':'2';return Math.min(s,a);",
-    ] {
-        let source = format!("export function run(a,b){{{body}}}");
-        for ts in [false, true] {
-            assert!(compile(&source, ts).is_err(), "{source}");
-        }
+fn math_calls_resolve_static_references_and_expand_literal_arrays() {
+    compare_helper_sources(&[
+        "export function run(a,b){return Math['clz32'](a);}",
+        "export function run(a,b){return Math.clz32(...[a]);}",
+        "export function run(a,b){return Math.clz32?.(a);}",
+        "export function run(a,b){return Math['fround'](a);}",
+        "export function run(a,b){return Math.fround(...[a]);}",
+        "export function run(a,b){return Math.fround?.(a);}",
+        "export function run(a,b){return Math['imul'](a,b);}",
+        "export function run(a,b){return Math.imul(...[a,b]);}",
+        "export function run(a,b){return Math.imul(a,...[b]);}",
+        "export function run(a,b){return Math.imul?.(a,b);}",
+        "export function run(a,b){return Math['min'](a,b);}",
+        "export function run(a,b){return Math.max(...[a,b]);}",
+        "export function run(a,b){return Math.min(a,...[b]);}",
+        "export function run(a,b){return Math.max?.(a,b);}",
+        "export function run(a,b){return Math.abs(...[a]);}",
+        "export function run(a,b){const Math={abs:x=>x+5};return Math['abs'](b);}",
+        "export function run(a,b){let Math={abs:x=>x-1};return (Math.abs)(a);}",
+        "export function run(a,b){return Array[`isArray`]([])?a:b;}",
+        "export function run(a,b){return Object[`keys`]({x:a}).length;}",
+        "export function run(a,b){return (Math?.abs)(a);}",
+        "export function run(a,b){return (Math)?.[(`fl\\u006for`)]?.(a);}",
+        "export function run(a,b){return Math?.max(...[], Math?.min?.(a,b), ...[b]);}",
+        "export function run(a,b){return Math?.[`clz32`]?.(...[]);}",
+        "export function run(a,b){return (Math?.imul)?.(...[a], ...[]);}",
+        "export function run(a,b){let n=0;const p=Math?.['imul']?.(...[(n=1,a),...[(n=n*10+2,b)]],n=n*10+3);return p+n;}",
+        "export function run(a,b){let x=a;const y=Math?.fround?.(...[x,...[x=b]]);return y+x;}",
+        "export function run(a,b){return (Math.min)(...[a,...[b,a=b]],a)+a;}",
+        "export function run(a,b){let x=a;Math.abs?.(...[x=b]);return x;}",
+        "export function run(a,b){return a ? Math?.abs?.(...[a,b=a])+b : b;}",
+        "export function run(a,b){const f=x=>Math?.[`max`]?.(x,b);return f(a);}",
+    ]);
+}
+
+#[test]
+fn math_literal_spreads_obey_the_expanded_argument_limit() {
+    let args = vec!["a"; 999].join(",");
+    let source = format!("export function run(a,b){{return Math?.min?.(b,...[{args}]);}}");
+    compare_helper_sources(&[&source]);
+    let too_many = source.replace("b,...", "b,a,...");
+    for compiler in [compile, compile_value] {
+        assert!(compiler(&too_many, false).err().unwrap().contains("1000"));
     }
 }
 
@@ -871,6 +856,10 @@ fn unary_math_evaluates_surplus_arguments() {
             ));
         }
         for body in [
+            format!("return Math.{method}?.(a,b);"),
+            format!("return Math.{method}?.();"),
+            format!("return Math[\"{method}\"]();"),
+            format!("return (Math.{method})();"),
             format!("let x=a;return Math.{method}(x,x=b)+x;"),
             format!("return Math.{method}(a,(a=b,null),false,undefined)+a;"),
             format!("const make=offset=>(a=offset,()=>offset);return Math.{method}(a,make(b))+a;"),
@@ -911,16 +900,12 @@ fn unary_math_surplus_arguments_keep_width_type_and_namespace_guards() {
             format!("return Math.{method}(1n,a);"),
             format!("return Math.{method}(()=>a,b);"),
             format!("return Math.{method}(a,...b);"),
-            format!("return Math.{method}?.(a,b);"),
             format!("let Math=a;return Math.{method}(a,b);"),
             format!("return Math.{method}(a,missing);"),
             format!("return Math.{method}(a,()=>missing);"),
             format!("return Math.{method}(a,Math.{method}=b);"),
             format!("let Math=a;return Math.{method}();"),
             format!("const n=Math.{method}();let Math=b;return n;"),
-            format!("return Math.{method}?.();"),
-            format!("return Math[\"{method}\"]();"),
-            format!("return (Math.{method})();"),
             format!("if(false)Math.{method}=a;return Math.{method}();"),
         ] {
             let source = format!("export function run(a,b){{{body}}}");

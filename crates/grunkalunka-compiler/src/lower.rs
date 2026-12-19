@@ -132,57 +132,6 @@ fn numeric_binding<'b>(
         })
 }
 
-// The numeric module supplies pristine intrinsics, never an external realm
-// Math object. Require a resolved reference check instead of name matching.
-fn math_name<'e>(call: &'e CallExpression<'_>, semantic: &Semantic<'_>) -> Option<&'e str> {
-    let Expression::StaticMemberExpression(member) = &call.callee else {
-        return None;
-    };
-    let Expression::Identifier(object) = &member.object else {
-        return None;
-    };
-    let reference = object.reference_id.get()?;
-    if call.optional
-        || member.optional
-        || object.name != "Math"
-        || semantic
-            .scoping()
-            .get_reference(reference)
-            .symbol_id()
-            .is_some()
-    {
-        return None;
-    }
-    Some(member.property.name.as_str())
-}
-
-fn math_unary(call: &CallExpression<'_>, semantic: &Semantic<'_>) -> Option<(Unary, &'static str)> {
-    match math_name(call, semantic)? {
-        "abs" => Some((Unary::Abs, "abs")),
-        "sqrt" => Some((Unary::Sqrt, "sqrt")),
-        "floor" => Some((Unary::Floor, "floor")),
-        "ceil" => Some((Unary::Ceil, "ceil")),
-        "trunc" => Some((Unary::Trunc, "trunc")),
-        "fround" => Some((Unary::Fround, "fround")),
-        "clz32" => Some((Unary::Clz32, "clz32")),
-        _ => None,
-    }
-}
-
-// Empty folds have opposite infinities as their identities; all subsequent
-// primitive ToNumber conversions are pure in the admitted numeric profile.
-fn math_variadic(call: &CallExpression<'_>, semantic: &Semantic<'_>) -> Option<(Binary, f64)> {
-    match math_name(call, semantic)? {
-        "min" => Some((Binary::Min, f64::INFINITY)),
-        "max" => Some((Binary::Max, f64::NEG_INFINITY)),
-        _ => None,
-    }
-}
-
-fn math_integer_product(call: &CallExpression<'_>, semantic: &Semantic<'_>) -> bool {
-    math_name(call, semantic) == Some("imul")
-}
-
 // Recognize only expressions that can be discarded without executing user code.
 pub(super) fn discarded_literal_statement(statement: &Statement<'_>) -> bool {
     let Statement::ExpressionStatement(source) = statement else {

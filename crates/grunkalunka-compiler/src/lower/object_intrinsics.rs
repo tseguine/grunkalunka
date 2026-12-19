@@ -93,6 +93,63 @@ pub(super) fn array_constructor_site(kind: oxc_ast::AstKind<'_>, semantic: &Sema
     array_site_args(kind, semantic).is_some()
 }
 
+// A non-null assertion can be the last element of an optional chain.
+// Instantiation expressions like (Math.abs<T>)(x) also erase at runtime.
+fn intrinsic_expression<'e, 'a>(
+    mut node: &'e Expression<'a>,
+    mut depth: usize,
+) -> Option<(&'e Expression<'a>, usize)> {
+    use oxc_ast::ast::ChainElement;
+    loop {
+        (node, depth) = closures::unwrapped_at(node, depth)?;
+        node = match node {
+            Expression::TSInstantiationExpression(wrapper) => &wrapper.expression,
+            Expression::ChainExpression(chain) => match &chain.expression {
+                ChainElement::TSNonNullExpression(wrapper) => &wrapper.expression,
+                _ => return Some((node, depth)),
+            },
+            _ => return Some((node, depth)),
+        };
+        depth += 1;
+    }
+}
+
+// Only a global value reference and an effect-free literal key can name a
+// pristine intrinsic. Optional access to a known global cannot short-circuit.
+// Keep the original member and call nodes for all other receivers.
+fn global_method<'e>(
+    callee: &'e Expression<'_>,
+    semantic: &Semantic<'_>,
+    owner: &str,
+    depth: usize,
+) -> Option<&'e str> {
+    use oxc_ast::ast::MemberExpression;
+    let (callee, depth) = intrinsic_expression(callee, depth)?;
+    let member = match callee {
+        Expression::ChainExpression(chain) => chain.expression.as_member_expression()?,
+        _ => callee.as_member_expression()?,
+    };
+    let Expression::Identifier(id) = closures::unwrapped(member.object(), depth)? else {
+        return None;
+    };
+    if id.name != owner || !global_value(id, semantic) {
+        return None;
+    }
+    match member {
+        MemberExpression::StaticMemberExpression(m) => Some(m.property.name.as_str()),
+        MemberExpression::ComputedMemberExpression(m) => {
+            match closures::unwrapped(&m.expression, depth)? {
+                Expression::StringLiteral(key) => key.value.as_str(),
+                Expression::TemplateLiteral(template) if template.expressions.is_empty() => {
+                    template.quasis.first()?.value.cooked?.as_str()
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 fn method_name<'e>(
     call: &'e CallExpression<'_>,
     semantic: &Semantic<'_>,
@@ -101,24 +158,56 @@ fn method_name<'e>(
     if call.optional {
         return None;
     }
-    let (callee, _) = closures::unwrapped_at(invocation::callee(call), 0)?;
-    let (object, name) = match callee {
-        Expression::StaticMemberExpression(m) if !m.optional => {
-            (&m.object, m.property.name.as_str())
-        }
-        Expression::ComputedMemberExpression(m) if !m.optional => {
-            let (Expression::StringLiteral(key), _) = closures::unwrapped_at(&m.expression, 0)?
-            else {
-                return None;
-            };
-            (&m.object, key.value.as_str()?)
-        }
+    global_method(invocation::callee(call), semantic, owner, 0)
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum MathOp {
+    Unary(Unary),
+    Fold(Binary, f64),
+    Imul,
+}
+
+pub(super) fn math_op(
+    call: &CallExpression<'_>,
+    semantic: &Semantic<'_>,
+    depth: usize,
+) -> Option<MathOp> {
+    // Match the actual reference. Projecting through Function.call/apply here
+    // would drop its receiver argument and could lose observable effects.
+    let name = global_method(&call.callee, semantic, "Math", depth)?;
+    Some(match name {
+        "abs" => MathOp::Unary(Unary::Abs),
+        "sqrt" => MathOp::Unary(Unary::Sqrt),
+        "floor" => MathOp::Unary(Unary::Floor),
+        "ceil" => MathOp::Unary(Unary::Ceil),
+        "trunc" => MathOp::Unary(Unary::Trunc),
+        "fround" => MathOp::Unary(Unary::Fround),
+        "clz32" => MathOp::Unary(Unary::Clz32),
+        "min" => MathOp::Fold(Binary::Min, f64::INFINITY),
+        "max" => MathOp::Fold(Binary::Max, f64::NEG_INFINITY),
+        "imul" => MathOp::Imul,
+        _ => return None,
+    })
+}
+
+pub(super) fn math_call<'e, 'a>(
+    node: &'e Expression<'a>,
+    semantic: &Semantic<'_>,
+    depth: usize,
+) -> Option<(&'e CallExpression<'a>, MathOp, usize)> {
+    use oxc_ast::ast::ChainElement;
+    let (node, depth) = intrinsic_expression(node, depth)?;
+    let call = match node {
+        Expression::CallExpression(call) => call,
+        Expression::ChainExpression(chain) => match &chain.expression {
+            ChainElement::CallExpression(call) => call,
+            _ => return None,
+        },
         _ => return None,
     };
-    let (Expression::Identifier(id), _) = closures::unwrapped_at(object, 0)? else {
-        return None;
-    };
-    (id.name == owner && global_value(id, semantic)).then_some(name)
+    // Only the supported methods are guaranteed to be present and callable.
+    Some((call, math_op(call, semantic, depth)?, depth + 1))
 }
 
 pub(super) fn is_method(call: &CallExpression<'_>, semantic: &Semantic<'_>, name: &str) -> bool {

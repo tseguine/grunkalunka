@@ -323,9 +323,9 @@ const CASES: &[(&str, &str, bool, bool)] = &[
     ),
     (
         "math-spread",
-        "export function run(a,b) { return Math.abs(...a); }",
+        "export function run(a,b) { return Math.abs(...[a]); }",
         false,
-        false,
+        true,
     ),
     (
         "skipped-invalid",
@@ -397,9 +397,6 @@ fn evaluator_control_characterization() {
                     }
                     "math-surplus-child" => {
                         "unsupported at bytes 43..49: exponentiation requires a literal exponent of -1, 0, 1 or 2"
-                    }
-                    "math-spread" => {
-                        "unsupported at bytes 34..48: spread call arguments are not admitted"
                     }
                     "skipped-invalid" => {
                         "unsupported at bytes 41..54: expression is outside the numeric experiment"
