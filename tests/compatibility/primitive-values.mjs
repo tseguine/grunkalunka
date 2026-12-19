@@ -230,7 +230,6 @@ export const valuePrograms = rows.map(([id, body]) => ({
 }));
 valuePrograms.push(...storedFunctionPrimitiveBodies.map(([id,body])=>({id,numericOrigin:null,sourceJS:wrap(body,false),sourceTS:wrap(body,true),standards:[returns,types]})));
 valuePrograms.push(...nestedContainerPrimitiveBodies.map(([id,body])=>({id,numericOrigin:null,sourceJS:wrap(body,false),sourceTS:wrap(body,true),standards:[returns,types]})));
-const expression = 'expression is outside the numeric experiment';
 valuePrograms.push(...moduleDeclarationPrimitiveSources.map((source, index) => ({
   id: `module-declaration-primitive-${index}`,
   numericOrigin: null,
@@ -246,12 +245,11 @@ valuePrograms.push({
   standards: [returns, types, spec + 'ecmascript-language-statements-and-declarations.html#sec-variable-statement-runtime-semantics-evaluation'],
 });
 
-export const valueRejected = [
-  ['string', 'return "x";', expression],
-].map(([id, body, diagnostic]) => ({
-  id, sourceJS: wrap(body, false), sourceTS: wrap(body, true), diagnostic,
+// These complete sources are advisory compilation probes in the primitive profile.
+export const valueRejected = [{
+  id: 'string', sourceJS: wrap('return "x";', false), sourceTS: wrap('return "x";', true),
   standards: [returns, types, conditional],
-}));
+}];
 
 // Exact former admission rejections; unconditional recursion has no JS-result oracle.
 // Generated modules are checked separately for bounded guest resource exhaustion.

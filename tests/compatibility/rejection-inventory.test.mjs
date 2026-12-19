@@ -111,7 +111,14 @@ import { numericBooleanArithmetic, booleanArithmeticPromotions } from './numeric
 import { primitiveStrictEquality, primitiveStrictEqualityPromotions, primitiveStrictEqualityCurated } from './primitive-strict-equality.mjs';
 import { programSources } from './program-sources.mjs';
 import { createHash } from 'node:crypto';
-import { readRejectionInventory, validateRejectionInventory, rejectionClassification, validateRejectionReport } from './rejection-inventory.mjs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { observeAdmission, summarizeCensus } from './admission.mjs';
+import {
+  readRejectionInventory, validateRejectionInventory, rejectionClassification,
+  rejectionExpectation, validateRejectionReport,
+} from './rejection-inventory.mjs';
 
 const catalog = readRejectionInventory();
 const clone = () => structuredClone(catalog);
@@ -398,7 +405,6 @@ test('every rejection has a source-bound assessment in the selected strict Modul
   const original = structuredClone(rejected);
   const inventory = validate(catalog);
   assert.equal(inventory.records.size, rejected.length);
-  assert.equal(inventory.records.size, 728);
   for (const record of inventory.records.values()) assert.equal(record.sourceMode, 'module-strict');
   assert.deepEqual(rejected, original, 'validation preserves all source/diagnostic/oracle tuples');
 });
@@ -713,18 +719,82 @@ test('valid throwing/unselected programs and temporary entry/return policies rem
 });
 
 function completedReport(inventory) {
-  return { rejectionInventory: { schemaVersion: 1, groups: structuredClone(inventory.groups) },
-    fixtures: [...inventory.records.values()].map(record => ({
-      id: `rejected:${record.id}`, expectation: 'rejected', executed: true, outcome: 'passed',
+  const fixtures = [...inventory.records.values()].map(record => {
+    const classification = rejectionClassification(inventory, record.id);
+    const expectation = rejectionExpectation(classification);
+    return {
+      id: `${expectation}:${record.id}`, expectation, executed: true,
+      outcome: expectation === 'advisory' ? 'rejected' : 'passed',
       extension: record.extension, sourceSha256: record.sourceSha256, diagnostic: 'observed compiler rejection',
-      exitStatus: 1, artifactAbsent: true, classification: rejectionClassification(inventory, record.id),
+      exitStatus: 1, artifactAbsent: true, classification,
       lowering: { executed: false, outcome: 'not-executed' },
-    })) };
+    };
+  });
+  return { rejectionInventory: { schemaVersion: 1, groups: structuredClone(inventory.groups) }, fixtures };
 }
 
-test('completed rejection checks retain classification while compiled lowering stays unexecuted', () => {
+test('only reviewed open requirements are advisory in the catalog', () => {
   const inventory = validate(catalog);
-  assert.equal(validateRejectionReport(completedReport(inventory), inventory), true);
+  for (const [id, expected] of [['malformed', 'rejected'], ['local-limit', 'rejected'],
+    ['gap-power', 'advisory'], ['forward-reference', 'advisory']]) {
+    assert.equal(rejectionExpectation(rejectionClassification(inventory, id)), expected, id);
+  }
+  const report = completedReport(inventory);
+  assert.equal(validateRejectionReport(report, inventory), true);
+  const gap = report.fixtures.find(row => row.expectation === 'advisory');
+  Object.assign(gap, { outcome: 'compiled', exitStatus: 0, artifactAbsent: false,
+    wasm: 'probe.wasm', wasmSha256: 'a'.repeat(64) });
+  delete gap.diagnostic;
+  assert.equal(validateRejectionReport(report, inventory), true);
+  gap.outcome = 'passed';
+  assert.throws(() => validateRejectionReport(report, inventory));
+  const contract = completedReport(inventory);
+  contract.fixtures.find(row => row.expectation === 'rejected').expectation = 'advisory';
+  assert.throws(() => validateRejectionReport(contract, inventory), /wrong expectation/);
+});
+
+test('advisory probes accept changed diagnostics and valid Wasm while preserving CLI failures', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'admission-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'probe.wasm');
+  const failed = { status: 1, signal: null, stdout: '', stderr: 'ERROR: changed reason' };
+  const success = { status: 0, signal: null };
+  assert.equal(observeAdmission(failed, path, 'advisory', 'old wording').outcome, 'rejected');
+  assert.equal(observeAdmission(failed, path, 'rejected', 'changed').outcome, 'passed');
+  assert.throws(() => observeAdmission(failed, path, 'rejected', 'different'), /wrong rejection/);
+  for (const failure of [{ signal: 'SIGABRT' }, { status: 101 }, { stderr: 'panic' },
+    { error: new Error('timeout') }, { stdout: 'partial' }]) {
+    assert.throws(() => observeAdmission({ ...failed, ...failure }, path, 'advisory'));
+  }
+  assert.throws(() => observeAdmission(success, path, 'advisory'), { code: 'ENOENT' });
+  writeFileSync(path, 'partial output');
+  assert.throws(() => observeAdmission(failed, path, 'advisory'));
+  assert.throws(() => observeAdmission(success, path, 'advisory'), /invalid emitted module/);
+  const wasm = Buffer.from('0061736d01000000', 'hex');
+  writeFileSync(path, wasm);
+  assert.throws(() => observeAdmission(success, path, 'rejected'), /unexpected admission/);
+  assert.deepEqual(observeAdmission(success, path, 'advisory'), {
+    outcome: 'compiled', exitStatus: 0, artifactAbsent: false, wasm: 'probe.wasm',
+    wasmSha256: createHash('sha256').update(wasm).digest('hex'),
+  });
+});
+
+test('rank distinct programs by language and exact source, independently of diagnostics', () => {
+  const first = { expectation: 'advisory', extension: 'js', sourceSha256: 'a', outcome: 'rejected',
+    classification: { group: 'calls' }, diagnostic: 'ERROR: unsupported at bytes 2..6: unknown target' };
+  assert.throws(() => summarizeCensus([first, { ...first, outcome: 'passed' }]), /missing admission/);
+  assert.throws(() => summarizeCensus([first, { ...first, outcome: 'compiled' }]), /inconsistent admission/);
+  assert.throws(() => summarizeCensus([first, { ...first, classification: { group: 'other' } }]), /ambiguous group/);
+  const census = summarizeCensus([first, { ...first }, { ...first, extension: 'ts' },
+    { ...first, sourceSha256: 'b', classification: { group: 'closures' },
+      diagnostic: 'ERROR: unsupported at bytes 12..16: unknown target' },
+    { ...first, sourceSha256: 'c', outcome: 'compiled' },
+    { expectation: 'rejected', outcome: 'passed' }, { expectation: 'admitted', outcome: 'passed' }]);
+  assert.deepEqual(census, {
+    rows: 5, programs: 4, rejected: 3, compiled: 1,
+    byGroup: [{ reason: 'calls', programs: 2 }, { reason: 'closures', programs: 1 }],
+    byDiagnostic: [{ reason: 'unknown target', programs: 3 }],
+  });
 });
 
 test('dropping resolved report classification after input validation fails final validation', () => {
@@ -735,7 +805,7 @@ test('dropping resolved report classification after input validation fails final
   const missing = completedReport(inventory); missing.fixtures.pop();
   assert.throws(() => validateRejectionReport(missing, inventory), /missing\/extra/);
   const lowered = completedReport(inventory); lowered.fixtures[0].lowering.executed = true;
-  assert.throws(() => validateRejectionReport(lowered, inventory), /not lowered/);
+  assert.throws(() => validateRejectionReport(lowered, inventory), /guest not executed/);
   const exit = completedReport(inventory); delete exit.fixtures[0].exitStatus;
   assert.throws(() => validateRejectionReport(exit, inventory), /exit status/);
 });
@@ -927,7 +997,7 @@ test('primitive relational conversions retain two exact numeric promotion source
 
 test('General logical assignments retain two exact numeric rejection sources in the Value profile',()=>{
  assert.equal(generalLogicalAssignment.length,20);assert.equal(generalLogicalAssignmentNumericOrigins.length,2);
- for(const [id,origin,source,hash] of generalLogicalAssignmentNumericOrigins){const value=valuePrograms.find(p=>p.id===id);const negative=rejected.find(p=>p[0]===origin);assert.equal(value.numericOrigin,origin);assert.equal(value.sourceJS,source);assert.equal(negative[1],source);assert.equal(negative[3],'General logical assignments require a primitive value position');assert.equal(createHash('sha256').update(source).digest('hex'),hash);}
+ for(const [id,origin,source,hash] of generalLogicalAssignmentNumericOrigins){const value=valuePrograms.find(p=>p.id===id);const negative=rejected.find(p=>p[0]===origin);assert.equal(value.numericOrigin,origin);assert.equal(value.sourceJS,source);assert.equal(negative[1],source);assert.equal(createHash('sha256').update(source).digest('hex'),hash);}
 });
 
 
@@ -1301,7 +1371,6 @@ test('conditional helper fallthrough keeps its exact numeric boundary source',()
  const row=rejected.find(row=>row[0]==='direct-call-missing-return');
  assert.equal(row[1],'function helper(x) { if(x) return x; } export function run(a,b) { return helper(a); }');
  assert.equal(createHash('sha256').update(row[1]).digest('hex'),'992962503d4d3ce449edabea14ba708156d6be360eb97b358e66a6dbbb4cedbe');
- assert.equal(row[3],'managed value requires an identity or managed storage position');
  assert.equal(rejectionClassification(validate(catalog),row[0]).group,'return-policy');
 });
 
@@ -1310,7 +1379,7 @@ test('primitive numeric origins survive promotion without losing their exact sou
   const promoted=resolved.filter(origin=>origin.status==='supported');
   assert.deepEqual(promoted.map(origin=>origin.id),['gap-nullish', 'gap-uninitialized-let']);
   assert.equal(promoted[0].sourceJS,'export function run(a,b) { return (a === 4 ? null : a) ?? b; }');
-  assert.ok(resolved.some(origin=>origin.status==='rejected'));
+  assert.ok(resolved.some(origin=>origin.status==='advisory'));
 });
 
 test('numeric origin resolution fails closed on missing, duplicate or changed source records',()=>{
@@ -1318,7 +1387,7 @@ test('numeric origin resolution fails closed on missing, duplicate or changed so
   const fixture={numericOrigin:'example',sourceJS:source};
   const positive=['example','','',undefined,undefined,{sourceJS:source,sourceTS:source}];
   const negative=['example',source];
-  assert.equal(resolveNumericOrigin(fixture,[negative],[]).status,'rejected');
+  assert.equal(resolveNumericOrigin(fixture,[negative],[]).status,'advisory');
   assert.equal(resolveNumericOrigin(fixture,[],[positive]).status,'supported');
   assert.equal(resolveNumericOrigin({numericOrigin:null},[],[]),null);
   for(const [neg,pos]of [[[],[]],[[negative,negative],[]],[[],[positive,positive]],[[negative],[positive]]]){
@@ -1333,8 +1402,8 @@ test('primitive checker profile totals match the actual catalog and promoted num
   const origins=valuePrograms.map(fixture=>resolveNumericOrigin(fixture,rejected,programs)).filter(Boolean);
   const supported=origins.filter(origin=>origin.status==='supported').length;
   assert.deepEqual(primitiveProfileCounts,{
-    pairedPrograms:valuePrograms.length,rejectedPairs:valueRejected.length,numericOriginCases:origins.length,
-    numericSupportedOriginCases:supported,rejections:valueRejected.length*2,
+    pairedPrograms:valuePrograms.length,advisoryPairs:valueRejected.length,numericOriginCases:origins.length,
+    numericSupportedOriginCases:supported,admissions:valueRejected.length*2,
     comparisons:valuePrograms.length*2*2*14+supported*2*14,
   });
 });

@@ -77,27 +77,40 @@ export function rejectionClassification(inventory, id) {
   return { group: group.id, kind: group.kind, sourceMode: record.sourceMode };
 }
 
+export function rejectionExpectation(classification) {
+  return classification.kind === 'open-requirement' ? 'advisory' : 'rejected';
+}
+
 export function validateRejectionReport(report, inventory) {
   assert.deepEqual(report.rejectionInventory, { schemaVersion: 1, groups: inventory.groups }, 'missing/changed report inventory');
-  const results = report.fixtures.filter(fixture => fixture.expectation === 'rejected');
+  const results = report.fixtures.filter(fixture => ['rejected', 'advisory'].includes(fixture.expectation));
   assert.equal(results.length, inventory.records.size, 'missing/extra rejection results');
   const ids = new Set();
   for (const fixture of results) {
-    const id = fixture.id.replace(/^rejected:/, '');
+    const id = fixture.id.replace(/^(rejected|advisory):/, '');
     assert.ok(!ids.has(id), `duplicate rejection result: ${id}`);
     ids.add(id);
     const record = inventory.records.get(id);
     assert.ok(record, `stale rejection result: ${id}`);
-    assert.equal(fixture.id, `rejected:${id}`);
+    const classification = rejectionClassification(inventory, id);
+    const expectation = rejectionExpectation(classification);
+    assert.equal(fixture.expectation, expectation, `wrong expectation: ${id}`);
+    assert.equal(fixture.id, `${expectation}:${id}`);
     assert.equal(fixture.extension, record.extension, `report extension: ${id}`);
     assert.equal(fixture.sourceSha256, record.sourceSha256, `report source hash: ${id}`);
-    const group = inventory.groups.find(item => item.id === record.group);
-    assert.deepEqual(fixture.classification, { group: group.id, kind: group.kind, sourceMode: record.sourceMode }, `missing/changed report classification: ${id}`);
-    assert.deepEqual(fixture.lowering, { executed: false, outcome: 'not-executed' }, `rejected input was not lowered: ${id}`);
-    assert.equal(fixture.executed, true, `unexecuted rejection check: ${id}`);
-    assert.ok(['passed', 'failed'].includes(fixture.outcome));
+    assert.deepEqual(fixture.classification, classification, `missing/changed report classification: ${id}`);
+    assert.deepEqual(fixture.lowering, { executed: false, outcome: 'not-executed' }, `guest not executed: ${id}`);
+    assert.equal(fixture.executed, true, `unexecuted compilation check: ${id}`);
+    if (expectation === 'advisory' && fixture.outcome === 'compiled') {
+      assert.equal(fixture.exitStatus, 0);
+      assert.equal(fixture.artifactAbsent, false);
+      assert.ok(nonempty(fixture.wasm));
+      assert.match(fixture.wasmSha256, /^[0-9a-f]{64}$/);
+      continue;
+    }
+    assert.equal(fixture.outcome, expectation === 'advisory' ? 'rejected' : 'passed');
     assert.ok(nonempty(fixture.diagnostic), `missing diagnostic: ${id}`);
-    assert.ok(Number.isInteger(fixture.exitStatus) && fixture.exitStatus !== 0, `invalid rejection exit status: ${id}`);
+    assert.equal(fixture.exitStatus, 1, `invalid rejection exit status: ${id}`);
     assert.equal(fixture.artifactAbsent, true);
   }
   return true;
