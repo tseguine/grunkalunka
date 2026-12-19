@@ -10,7 +10,7 @@ export function resolveNumericOrigin(fixture, rejected, programs) {
   const negatives = rejected.filter(row => row[0] === id);
   const positives = programs.filter(row => row[0] === id);
   assert.equal(negatives.length + positives.length, 1, `unique numeric origin: ${id}`);
-  const status = negatives.length ? 'rejected' : 'supported';
+  const status = negatives.length ? 'advisory' : 'supported';
   const sourceJS = negatives.length ? negatives[0][1] : programSources(positives[0]).sourceJS;
   assert.equal(fixture.sourceJS, sourceJS, `unchanged numeric origin source: ${id}`);
   return {id, status, sourceJS};
@@ -19,6 +19,6 @@ export function resolveNumericOrigin(fixture, rejected, programs) {
 // Reviewed finite profile totals; a fast catalog test detects stale counts before
 // the process-heavy differential checker is started.
 export const primitiveProfileCounts = Object.freeze({
-  pairedPrograms: 201, rejectedPairs: 1, numericOriginCases: 16,
-  numericSupportedOriginCases: 2, rejections: 2, comparisons: 11312,
+  pairedPrograms: 201, advisoryPairs: 1, numericOriginCases: 16,
+  numericSupportedOriginCases: 2, admissions: 2, comparisons: 11312,
 });

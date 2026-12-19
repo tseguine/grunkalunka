@@ -7,101 +7,41 @@
 > when they block a change, and not to be extended. Text below that says such
 > input "must" be rejected or keep its diagnostic describes the old practice.
 
-The exact `gap-async-await` source now executes in the separate
-[primitive async profile](async.md), including its Promise job boundary. It remains
-a numeric-profile rejection; general Promise values and exception completion
-remain known requirements. Primitive rejected-await catch handlers now execute in
-the async profile; locally caught primitive throws now also execute
-[synchronously](synchronous-errors.md), including cleanup through finally.
-Cross-call and uncaught synchronous throws remain open. Numeric structured
-control flow can now suspend.
-Undefined/null/Boolean/Number values and represented rejection reasons survive
-that suspension. The newer [managed-value path](managed-values.md) also retains
-traced references across suspension; this does not admit managed Promise
-settlements, rejection reasons or arbitrary Promise/thenable values.
+## Measuring current gaps
 
-This page describes the **numeric profile's rejection frontier**. Current
-fixture counts come from the executable inventory and completed reports linked
-below; they change as exact sources graduate into supported profiles.
-The separate [primitive-return profile](compiler.md#primitive-runtime-boundary)
-supports undefined/null/Boolean/Number returns. Thirteen exact original numeric rejection
-sources now execute in that profile; its CLI report records both outcomes. These
-counts are profile-specific, not a total number of missing language features.
-The value report has four selected rejected pairs, not an exhaustive inventory.
+Run `node tests/compatibility/check.mjs --census` after building the workspace.
+The [testing guide](testing.md#advisory-coverage-census) explains the rankings
+and the distinction between compilation and execution. The
+[source inventory](../tests/compatibility/rejection-inventory.json) classifies
+each numeric input by language rule, resource bound or open requirement.
+A write to a constant or a read in the temporal dead zone can be valid source
+even when it throws at runtime. An unselected branch can avoid the error.
 
-The numeric profile admits one exported two-number function with numeric locals and immutable Boolean predicate locals,
-Number/Boolean expression statements, empty statements, assignments, branches, while/for/do loops,
-TypeScript expression wrappers, unresolved `Infinity`/`NaN` reads, unlabelled loop break/continue and returns.
-The curated gaps below are rejected language features or valid program shapes
-outside that contract. This inventory does not establish the absence of defects
-in admitted programs; differential tests and current CI results supply that evidence.
+The [curated references](../tests/compatibility/lowering-gaps.mjs) supply
+independent native JavaScript results for a subset of advisory inputs. The
+report keeps their source, arguments, hashes and results separately from
+the compiler outcome. Other probes may throw, mutate globals or run forever.
 
-Selected primitive-Boolean operands of unary `+`, `-` and `~` explicitly produce
-Numbers. In the numeric profile this does not admit general Boolean storage, Boolean ABI returns or other
-primitive coercions; the unary bridges do not themselves promote the curated gaps.
-
-The executable frontier is defined in
-[`tests/compatibility/lowering-gaps.mjs`](../tests/compatibility/lowering-gaps.mjs).
-Each case has an independent expected numeric
-result in JavaScript and a required current compiler diagnostic. The source is
-retained in the compatibility run alongside its hash and the separate oracle source.
-
-[Object binding declarations](object-binding-patterns.md) execute over
-proven managed objects and arrays, including nested patterns, defaults and rest.
-The exact `gap-local-destructure` source remains a valid
-rejection fixture because its subsequent `x+b` expression needs numeric
-consumption of the boxed selected field. Its diagnostic now identifies that
-remaining boundary; the original source and independent numeric oracle are
-unchanged. [Array patterns](array-binding-patterns.md) admit identifier and nested
-pattern leaves, holes, empty patterns, defaults and rest over proven managed
-arrays. A default runs only for Undefined; later steps read the current
-array length, and iteration stays finished once exhausted even if a default
-grows the array. The original `for-destructure` and
-`declarators-later-destructure` sources use numeric parameters as their RHS, so
-they remain rejected with the source-proven managed-array diagnostic. Their
-sources and inventory hashes remain unchanged. General iterable destructuring
-remains outside this slice; `var` fixtures retain
-their specific declaration diagnostic.
-
-| Area | Exact fixture IDs |
+| Area | Curated fixture IDs |
 | --- | --- |
-| Operators and coercive equality | `gap-power`, `gap-loose-equality-coercion`, `gap-delete`, `gap-instanceof`, `gap-typeof-unresolved` |
-| General JavaScript values | `gap-string-coercion`, `gap-object-property`, `gap-array-value`, `gap-bigint` |
-| Additional control flow | `gap-switch`, `gap-label` |
-| Nested declarations and nested recursion | `gap-nested-function`, `gap-recursion` |
+| Exponentiation | `gap-power` |
+| Nested declarations and recursion | `gap-nested-function`, `gap-recursion` |
 | Module loading | `gap-module-import` |
-| Bindings and parameter forms | `gap-var`, `gap-var-hoisting`, `gap-uninitialized-let`, `gap-local-destructure`, `gap-destructuring-write`, `gap-defaults`, `gap-rest` |
+| Parameters | `gap-defaults`, `gap-rest` |
 | Classes and instances | `gap-class-instance` |
 | Generators and async | `gap-generator`, `gap-async-await` |
-| PoC entry and source restrictions | `gap-export-name`, `gap-one-parameter`, `gap-extra-export` |
+| Exports | `gap-export-name`, `gap-extra-export` |
 
-A terminal `while` or `for` with a true Boolean or nonzero Number literal, or a
-`for` with no test, can supply the required return when every path through its
-first iteration returns or throws. The corpus executes the original `while(1)`
-and `for(;;)` return fixtures.
+Coverage is profile-specific. For example, `gap-async-await` runs in the
+[async profile](async.md) and remains a probe in the synchronous numeric
+profile. The [primitive-return profile](compiler.md#primitive-runtime-boundary)
+can return undefined, null, Boolean and Number values. Its report records
+which numeric source inputs also have primitive execution coverage.
 
-This separates missing operators/value semantics from functions/modules and later
-closure, exception and async work. Export naming/arity and
-structural return rules are deliberate PoC admission restrictions, rather than
-invalid JavaScript. Source-size, depth, statement/local counts, input-batch and execution-fuel
-limits remain separate [resource bounds](compiler.md#experimental-contract).
+## Previous coverage changes
 
-The [source-bound rejection inventory](../tests/compatibility/rejection-inventory.json)
-covers the current negative fixtures beyond these numeric reference opt-ins.
-Its groups distinguish invalid sources, resource restrictions and open
-requirements. Each record pins the exact source, extension and strict Module mode;
-group evidence, descriptive dependencies, harness needs and observable completion
-criteria keep future work visible. Source invalidity is assessed against the named
-language rule, not inferred from the compiler's rejection. Valid const writes, TDZ
-and unresolved references can throw only when evaluated; unreachable branches may
-avoid those errors. PoC ABI/entry/return restrictions remain open requirements.
-
-Input and completed-report validation reject missing or stale inventory metadata.
-The existing fixture sources, expected diagnostics and curated independent oracles
-are preserved. A successful rejection test still records compiled lowering as
-`not-executed`; no additional negative source is executed in Node. Classifying this
-finite inventory is coverage bookkeeping, not closure of its open requirements or
-proof of complete ECMAScript/TypeScript conformance.
+The following entries describe the implementation and test results at the
+time of each change. Use the census and execution reports for current status.
 
 The former `gap-as`, `gap-angle-assertion`, `gap-non-null` and `gap-satisfies`
 references are now admitted as `ts-erasure-as`, `ts-erasure-angle`,

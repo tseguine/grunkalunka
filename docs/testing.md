@@ -130,9 +130,8 @@ production checker selects both these units and its real feature check.
 
 The canonical [check catalog](../scripts/checks/README.md) and the
 [executable corpus](../tests/compatibility/corpus.mjs) define current commands,
-fixtures, admission and rejection counts. The inspected source declares corpus
-version **96**. Older counts in this file are dated receipts, **not**
-current ECMAScript compatibility percentages.
+fixtures and admission counts. The generated report records the corpus version.
+Older counts in this file describe the runs that produced them.
 
 The synchronous [WasmGC source implementation](managed-values.md) has both
 typed-IR and **source** differential tests in native JavaScript, Node-Wasm and
@@ -157,8 +156,8 @@ provider; its test is distinct from the host-managed
 
 **Evidence classification for the next coverage increment:** report executed
 and admitted source behavior separately from accepted-but-mismatching behavior,
-intentional rejection (invalid source, resource bound or unimplemented valid
-semantics), unattempted source, and hand-built IR/runtime-only tests. Distinguish
+contract rejections, advisory gaps in valid source, unattempted source and
+hand-built IR/runtime-only tests. Distinguish
 scalar-result equality from observable effects, thrown values, job order and
 ownership. Existing Test262 evidence consists of four adapted numeric programs
 covering 18 source assertions, **not** the original suite/harness; start with a
@@ -270,7 +269,7 @@ This is a selected-case inventory, not a denominator for the full upstream suite
 
 The compatibility watchdog derives its whole-run budget from the current inventory:
 `innerMs = min(600000, max(180000, 30000 + 200*P + 25*R + 100*G))`, where `P` is
-paired programs, `R` is rejection rows and `G` is curated rejection-oracle rows
+paired programs, `R` counts all admission probes and `G` counts curated references
 (`0 <= G <= R`). Counts must be safe nonnegative integers, and unsafe intermediate
 arithmetic is rejected before execution. The outer compatibility subprocess timeout
 is `innerMs + 60000`, at most 660000ms. These rounded allowances are an engineering
@@ -280,36 +279,42 @@ and rejecting the next launch over budget. Individual CLI subprocesses retain th
 30000ms timeout; curated JavaScript oracles retain 5000ms. Semantic assertions and
 report completion are required regardless of the allocated budget.
 
-The separate [lowering-gap inventory](lowering-gaps.md) specifies 38 reference
-programs beyond current admission. Node checks their expected results; the compiler
-must still reject each with the recorded diagnostic and create no artifact. These
-are executable requirements for later work, not upstream suite or lowering passes.
+### Advisory coverage census
 
-The compiler's fast Cargo tests also compile the numeric and primitive-value
-rejection catalogs in process. A single failure report lists every unexpected
-admission or changed diagnostic by fixture ID and language. When an input
-becomes supported, move its original source to executable coverage and check
-the observable result. The full replay still checks CLI behavior, independent
-reference results and emitted artifacts.
+After the workspace build, run `node tests/compatibility/check.mjs --census` to
+rank the remaining numeric-profile gaps. This runs the admission probes and the
+[curated JavaScript references](lowering-gaps.md). The default command also
+runs all paired execution tests and CLI controls. Both print the report path.
 
-The [complete rejection inventory](../tests/compatibility/rejection-inventory.json)
-also covers all 995 negatives, including the curated references. Its 56 groups
-distinguish 31 invalid sources, 144 resource restrictions and 820 open requirements.
-Records pin original source hashes, JS/TS extensions and the actual strict Module
-goal. Tests reject missing, stale, duplicate or changed records and invalid group,
-evidence, phase, harness or completion metadata before fixture execution. Feature
-dependencies describe interacting semantics; cycles are legal and do not schedule work.
+The [inventory](../tests/compatibility/rejection-inventory.json) binds each
+fixture to its exact source hash, JS or TS extension, strict Module goal and
+reviewed group. Invalid syntax and explicit resource limits require a controlled
+rejection with no output artifact. The fast Cargo test applies the same policy
+in process. Capability denials remain mandatory in their own tests.
 
-The report embeds the assessments and validates every resolved rejection classification
-after observation. A finite sensitivity probe drops classification after input validation;
-the final report check must fail. Rejection-test execution remains separate from
-unexecuted compiled lowering, and arbitrary negatives never run in Node. Const writes,
-TDZ/unresolved reads and unselected error paths are valid source with possible runtime
-errors, not invalid syntax. Entry, numeric ABI and structural-return policies remain
-open requirements. Language-error phase metadata describes the applicable standard,
-not the compiler frontend stage which happened to diagnose it. Browser regressions
-must cite the applicable standard even when engines agree; any intentional de facto
-deviation needs an explicit documented policy and configuration where appropriate.
+For an `open-requirement`, both a controlled rejection and a successful
+compilation are advisory. A changed diagnostic is fine. Crashes, timeouts,
+missing or invalid Wasm on success, artifacts left after failure and inconsistent
+inventory data still fail the check. The primitive-return replay also probes its
+own gaps and the original numeric inputs of promoted primitive cases.
+
+The numeric report keeps every fixture. Its `census` counts each distinct
+(extension, source hash) once. `byGroup` ranks the reviewed feature groups
+of blocked programs. `byDiagnostic` ranks observed compiler messages after
+removing the unsupported-source byte range. Different features may produce
+the same message. These counts describe the selected inputs only.
+
+A fixture's `executed` flag records whether its check ran. For admission probes,
+`lowering.executed` stays false even when the outcome is `compiled`. The probe
+validates and hashes the module without running it. Only curated references
+run in a bounded Node process. When a gap closes, move the unchanged source
+to differential execution coverage and compare its behavior with native JS.
+
+### External suite evidence
+
+Browser regressions must cite the applicable standard even when engines agree.
+Any intentional de facto deviation needs an explicit documented policy and
+configuration where appropriate.
 
 Mandelbrot's suite record separates demonstrated numeric `for` and bitwise/shift
 prerequisites from remaining typed-array and process/stdout blockers. This does not

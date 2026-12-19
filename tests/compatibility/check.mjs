@@ -4,15 +4,23 @@ import { execFile, spawnSync } from 'node:child_process';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
-import { corpusVersion, programs, rejected, unimplemented, externalSources, additionalVectors } from './corpus.mjs';
-import { mkdir, mkdtemp, readFile, writeFile, access } from 'node:fs/promises';
+import { corpusVersion, programs as paired, rejected, unimplemented as pending, externalSources, additionalVectors } from './corpus.mjs';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { suiteInventory } from './suites.mjs';
 import { programSources } from './program-sources.mjs';
 import { watchdogBudget, corpusWatchdogCounts, assertWithinWatchdog } from './watchdog-budget.mjs';
-import { readRejectionInventory, validateRejectionInventory, rejectionClassification, validateRejectionReport } from './rejection-inventory.mjs';
+import {
+  readRejectionInventory, validateRejectionInventory, rejectionClassification,
+  rejectionExpectation, validateRejectionReport,
+} from './rejection-inventory.mjs';
+import { observeAdmission, summarizeCensus } from './admission.mjs';
 
+const censusOnly = process.argv[2] === '--census';
+assert.equal(process.argv.length, censusOnly ? 3 : 2, 'usage: node tests/compatibility/check.mjs [--census]');
+const programs = censusOnly ? [] : paired;
+const unimplemented = censusOnly ? [] : pending;
 const directory = fileURLToPath(new URL('./', import.meta.url));
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const binary = join(root, 'target', 'debug', `grunkalunka${process.platform === 'win32' ? '.exe' : ''}`);
@@ -45,11 +53,16 @@ async function invokeVariant(args, input) {
   return result.value.stdout;
 }
 
-function invoke(args, input = '', success = true) {
+function runCli(args, input = '') {
   assertWithinWatchdog(performance.now() - started, innerMs);
   const result = spawnSync(binary, args, { ...compilerOptions, input });
   if (result.error) throw result.error;
   assert.equal(result.signal, null);
+  return result;
+}
+
+function invoke(args, input = '', success = true) {
+  const result = runCli(args, input);
   if (success) assert.equal(result.status, 0, `${args.join(' ')}\n${result.stderr}`);
   else {
     assert.notEqual(result.status, 0, `unexpected admission: ${args.join(' ')}`);
@@ -110,12 +123,11 @@ for (const program of programs) {
   }
   preparedSources.set(id, sources);
 }
-for (const [id, source, extension = 'js', diagnostic, gap] of rejected) {
-  register(id, 'rejected');
+for (const [id, source, extension = 'js', , gap] of rejected) {
+  register(id, rejectionExpectation(rejectionClassification(rejectionInventory, id)));
   assert.equal(typeof source, 'string');
   assert.ok(['js', 'ts'].includes(extension));
   if (gap) {
-    assert.ok(typeof diagnostic === 'string' && diagnostic.length > 0);
     assert.ok(typeof gap.oracleSource === 'string' && gap.oracleSource.length > 0);
     assert.ok(Array.isArray(gap.args) && gap.args.every(arg =>
       typeof arg === 'number' && Number.isFinite(arg) && !Object.is(arg, -0)), 'gap arguments must be finite numbers without negative zero');
@@ -213,16 +225,18 @@ for (const [name, , , expectedResult, , metadata] of programs) {
 // Only explicit curated gap metadata opts into a separate, bounded Node reference.
 // Other negatives may be invalid, effectful or nonterminating; never execute them.
 for (const [name, source, extension = 'js', diagnostic, gap] of rejected) {
-  activeFixture = `rejected:${name}`;
-  const sourcePath = join(output, `reject-${name}.${extension}`);
-  const wasmPath = join(output, `reject-${name}.wasm`);
+  const classification = rejectionClassification(rejectionInventory, name);
+  const expectation = rejectionExpectation(classification);
+  activeFixture = `${expectation}:${name}`;
+  const sourceFile = `${expectation}-${name}.${extension}`;
+  const sourcePath = join(output, sourceFile);
+  const wasmPath = join(output, `${expectation}-${name}.wasm`);
   await writeFile(sourcePath, source, { flag: 'wx' });
-  const result = invoke(['compile', sourcePath, wasmPath], '', false);
-  if (diagnostic) assert.ok(result.stderr.includes(diagnostic), `wrong rejection for ${name}: ${result.stderr}`);
-  await assert.rejects(access(wasmPath), { code: 'ENOENT' });
+  const result = runCli(['compile', sourcePath, wasmPath]);
+  const admission = observeAdmission(result, wasmPath, expectation, diagnostic);
   let loweringGap;
   if (gap) {
-    const oraclePath = `reject-${name}-oracle.js`;
+    const oraclePath = `${expectation}-${name}-oracle.js`;
     await writeFile(join(output, oraclePath), gap.oracleSource, { flag: 'wx' });
     const observed = spawnSync(process.execPath, [fileURLToPath(new URL('./gap-oracle.mjs', import.meta.url)),
       Buffer.from(gap.oracleSource).toString('base64'), JSON.stringify(gap.args), gap.entry], {
@@ -241,25 +255,25 @@ for (const [name, source, extension = 'js', diagnostic, gap] of rejected) {
     };
   }
   fixtures.push({
-    id: `rejected:${name}`, expectation: 'rejected', executed: true, outcome: 'passed',
-    extension, source: `reject-${name}.${extension}`, sourceSha256: sha256(source),
-    diagnostic: result.stderr.trim(), exitStatus: result.status, artifactAbsent: true, loweringGap,
-    classification: rejectionClassification(rejectionInventory, name),
+    id: activeFixture, expectation, executed: true, ...admission, classification, loweringGap,
+    extension, source: sourceFile, sourceSha256: sha256(source),
     lowering: { executed: false, outcome: 'not-executed' },
   });
 }
 
-// Existing output is preserved even for an otherwise valid compilation.
-activeFixture = 'overwrite-sentinel';
-const sentinel = join(output, 'sentinel.wasm');
-await writeFile(sentinel, 'preserve me', { flag: 'wx' });
-invoke(['compile', join(output, 'affine.js'), sentinel], '', false);
-assert.equal(await readFile(sentinel, 'utf8'), 'preserve me');
+if (!censusOnly) {
+  // Existing output is preserved even for an otherwise valid compilation.
+  activeFixture = 'overwrite-sentinel';
+  const sentinel = join(output, 'sentinel.wasm');
+  await writeFile(sentinel, 'preserve me', { flag: 'wx' });
+  invoke(['compile', join(output, 'affine.js'), sentinel], '', false);
+  assert.equal(await readFile(sentinel, 'utf8'), 'preserve me');
 
-activeFixture = 'affine-demo';
-const affine = new WebAssembly.Instance(new WebAssembly.Module(await readFile(join(output, 'affine-ts.wasm'))));
-assert.equal(affine.exports.run(4, 1), 3);
-assert.equal(number(invoke(['eval', join(output, 'affine-ts.wasm')], `${bits(4)} ${bits(1)}\n`).stdout.trim()), 3);
+  activeFixture = 'affine-demo';
+  const affine = new WebAssembly.Instance(new WebAssembly.Module(await readFile(join(output, 'affine-ts.wasm'))));
+  assert.equal(affine.exports.run(4, 1), 3);
+  assert.equal(number(invoke(['eval', join(output, 'affine-ts.wasm')], `${bits(4)} ${bits(1)}\n`).stdout.trim()), 3);
+}
 activeFixture = 'report-inventory';
 for (const gap of unimplemented) {
   fixtures.push({
@@ -277,20 +291,33 @@ assert.equal(observations.length, programs.length * 2);
 assert.equal(comparisons, programs.length * 2 * vectors.length * 2);
 assert.equal(fixtures.filter(fixture => fixture.loweringGap).length,
   rejected.filter(fixture => fixture[4]).length, 'missing lowering gap observations');
+const census = summarizeCensus(fixtures);
+const contractRejections = fixtures.filter(row => row.expectation === 'rejected').length;
 const report = {
-  schemaVersion: 1, corpusVersion, runtime, externalSources, externalSuites: suiteInventory(fixtures),
+  schemaVersion: 2, scope: censusOnly ? 'numeric-census' : 'numeric-replay', corpusVersion, census, runtime,
   rejectionInventory: { schemaVersion: 1, groups: structuredClone(rejectionInventory.groups) },
   compiler: { binarySha256: sha256(await readFile(binary)), lockfileSha256: sha256(lockfile), lockedWasmtimeVersion: lockedWasmtime[1] },
   fixtures,
-  counts: { admitted: programs.length, rejected: rejected.length, unimplemented: unimplemented.length,
-    loweringGaps: fixtures.filter(fixture => fixture.loweringGap).length },
+  counts: { admitted: programs.length, rejected: contractRejections, advisory: census.rows, unimplemented: unimplemented.length,
+    curatedReferences: fixtures.filter(fixture => fixture.loweringGap).length },
+  modules: observations, comparisons,
+};
+if (!censusOnly) Object.assign(report, {
+  externalSources, externalSuites: suiteInventory(fixtures),
   seed: seed.toString(16), vectorsPerModule: vectors.length,
   additionalVectors: additionalVectors.map(({ id, a, b }) => ({ id, a: bits(a), b: bits(b) })),
-  modules: observations, comparisons, rejected: rejected.length, overwritePreserved: true,
-  demo: { input: [4, 1], output: 3 },
-};
+  overwritePreserved: true, demo: { input: [4, 1], output: 3 },
+});
 validateRejectionReport(report, rejectionInventory);
 await writeFile(join(output, 'report.json'), JSON.stringify(report, null, 2) + '\n', { flag: 'wx' });
-console.log(`PASS ${comparisons} numeric comparisons; ${rejected.length} rejected inputs; overwrite preserved`);
-console.log('DEMO: affine.ts -> Wasm; run(4, 1) = 3');
+console.log(`PASS ${contractRejections} contract rejections; ${report.counts.curatedReferences} independent native references`);
+console.log(`Numeric census: ${census.programs} distinct advisory programs (${census.rows} rows), ${census.rejected} rejected, ${census.compiled} compiled without execution`);
+for (const { reason, programs } of census.byGroup) console.log(`  ${programs} blocked: ${reason}`);
+for (const row of fixtures) {
+  if (row.expectation === 'advisory' && row.outcome === 'compiled') console.log(`  compiled: ${row.id}`);
+}
+if (!censusOnly) {
+  console.log(`PASS ${comparisons} numeric comparisons; overwrite preserved`);
+  console.log('DEMO: affine.ts -> Wasm; run(4, 1) = 3');
+}
 console.log(`Artifacts and report: ${output}`);

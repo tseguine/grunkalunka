@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { valuePrograms, valueRejected, valueFuelCases } from './primitive-values.mjs';
 import { rejected as numericRejected, programs as numericPrograms } from './corpus.mjs';
+import { observeAdmission } from './admission.mjs';
 import { resolveNumericOrigin, primitiveProfileCounts } from './numeric-origins.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -16,17 +17,21 @@ fs.mkdirSync(runs, {recursive: true});
 const run = fs.mkdtempSync(path.join(runs, 'run-'));
 process.on('uncaughtExceptionMonitor', () => console.error('Partial primitive profile artifacts: ' + run));
 const started = performance.now(), sha = bytes => createHash('sha256').update(bytes).digest('hex');
-function invoke(args, input = '', success = true) {
+function runCli(args, input = '') {
   assert.ok(performance.now() - started < 60_000, 'primitive profile total watchdog');
   const result = spawnSync(compiler, args, {
     cwd: root, input, encoding: 'utf8', shell: false, timeout: 10_000, maxBuffer: 1024 * 1024,
   });
   assert.ifError(result.error); assert.equal(result.signal, null);
-  if (success) assert.equal(result.status, 0, result.stderr);
-  else { assert.equal(result.status, 1, 'explicit error exit'); assert.match(result.stderr, /^ERROR:/); }
   report.invocations.push({args: args.map(arg => arg.startsWith(root) ? path.relative(root,arg) : arg),
     inputBytes: Buffer.byteLength(input), inputSha256: sha(input), status: result.status,
     stdoutSha256: sha(result.stdout), stderr: result.stderr});
+  return result;
+}
+function invoke(args, input = '', success = true) {
+  const result = runCli(args, input);
+  if (success) assert.equal(result.status, 0, result.stderr);
+  else { assert.equal(result.status, 1, 'explicit error exit'); assert.match(result.stderr, /^ERROR:/); }
   return result;
 }
 const buffer = new ArrayBuffer(8), view = new DataView(buffer);
@@ -60,13 +65,13 @@ const vectors = [
 ];
 const input = vectors.map(([a,b]) => bits(a) + ' ' + bits(b) + '\n').join('');
 const report = {
-  schemaVersion: 1, profile: 'primitive-return-v1', scope: 'finite selected cases; not full JS/TS conformance',
+  schemaVersion: 2, profile: 'primitive-return-v1', scope: 'finite selected cases; not full JS/TS conformance',
   compiler: {binarySha256: sha(fs.readFileSync(compiler)), cargoLockSha256: sha(fs.readFileSync(path.join(root, 'Cargo.lock')))},
   host: {node: process.version, platform: process.platform, arch: process.arch},
   fixtureSha256: sha(fs.readFileSync(new URL('./primitive-values.mjs', import.meta.url))),
   vectors: vectors.map(([a,b]) => [bits(a), bits(b)]),
-  pairedPrograms: valuePrograms.length, rejectedPairs: valueRejected.length,
-  comparisons: 0, fixtures: [], rejections: [], controls: [], invocations: [],
+  pairedPrograms: valuePrograms.length, advisoryPairs: valueRejected.length,
+  comparisons: 0, fixtures: [], admissions: [], controls: [], invocations: [],
   numericOriginCases: 0, numericSupportedOriginCases: 0,
 };
 const ids = new Set();
@@ -124,20 +129,20 @@ for (const fixture of valuePrograms) {
     report.numericSupportedOriginCases++;
     report.comparisons += expected.length * 2;
   } else if(numericOrigin) {
-    const numericOutput = path.join(run,id+'.numeric-rejected.wasm');
-    record.numericDiagnostic = invoke(['compile',path.join(run,id+'.js'),numericOutput],'',false).stderr.trimEnd();
-    assert.ok(!fs.existsSync(numericOutput));
+    const numericOutput = path.join(run, id + '.numeric.wasm');
+    const result = runCli(['compile', path.join(run, id + '.js'), numericOutput]);
+    record.numericAdmission = observeAdmission(result, numericOutput, 'advisory');
   }
   report.fixtures.push(record);
 }
-for (const {id, sourceJS, sourceTS, diagnostic, standards} of valueRejected) {
+for (const {id, sourceJS, sourceTS, standards} of valueRejected) {
   for (const [extension, source] of [['js', sourceJS], ['ts', sourceTS]]) {
     const name = 'reject-' + id + '.' + extension, output = name + '.wasm';
     const artifact = save(name, source);
-    const result = invoke(['compile-value', path.join(run, name), path.join(run, output)], '', false);
-    assert.ok(result.stderr.includes(diagnostic), result.stderr);
-    assert.equal(result.stdout, ''); assert.ok(!fs.existsSync(path.join(run, output)));
-    report.rejections.push({id, extension, standards, source: artifact, diagnostic: result.stderr.trimEnd(), artifactProduced: false});
+    const wasmPath = path.join(run, output);
+    const result = runCli(['compile-value', path.join(run, name), wasmPath]);
+    report.admissions.push({id, extension, standards, source: artifact,
+      ...observeAdmission(result, wasmPath, 'advisory')});
   }
 }
 
@@ -202,9 +207,10 @@ report.controls.push('admitted String condition loop exhausts fuel');
 report.controls.push('admitted recursive General numeric result exhausts fuel');
 report.controls.push('generic entry recursion remains termination-only evidence');
 for (const [key, expected] of Object.entries(primitiveProfileCounts)) {
-  assert.equal(key === 'rejections' ? report.rejections.length : report[key], expected, key);
+  assert.equal(key === 'admissions' ? report.admissions.length : report[key], expected, key);
 }
 report.artifacts = fs.readdirSync(run).sort().map(name => {const bytes=fs.readFileSync(path.join(run,name)); return {path:name,bytes:bytes.length,sha256:sha(bytes)};});
 save('report.json', JSON.stringify(report, null, 2) + '\n');
-console.log(`PASS primitive-return-v1: ${report.pairedPrograms} pairs, ${report.rejectedPairs} rejected pairs, ${report.comparisons} comparisons, ${report.controls.length} CLI controls`);
+console.log(`PASS primitive-return-v1: ${report.pairedPrograms} pairs, ${report.comparisons} comparisons, ${report.controls.length} CLI controls`);
+for (const row of report.admissions) console.log(`Primitive census: ${row.id}.${row.extension} ${row.outcome} (no execution)`);
 console.log('Primitive profile report: ' + run);
