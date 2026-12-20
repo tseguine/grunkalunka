@@ -439,7 +439,7 @@ fn kinds(
                                 object_intrinsics::ConversionCall::Number => Kind::Primitive,
                                 object_intrinsics::ConversionCall::String => Kind::String,
                                 object_intrinsics::ConversionCall::Boolean
-                                | object_intrinsics::ConversionCall::NumberTest(_) => {
+                                | object_intrinsics::ConversionCall::NumberTest { .. } => {
                                     Kind::GeneralPrimitive
                                 }
                             }]

@@ -49,6 +49,9 @@ literalNumericPrograms.push(['literal-number-math-type-argument-original', '', '
 
 // These exact sources now execute with runtime UTF-16 operands.
 export const runtimeNumericPrograms = [
+  ['static-number-tests', 'export function run(a,b){return +Number.isNaN(a)+2*Number.isFinite(a)+4*Number.isInteger(a)+8*Number.isSafeInteger(a);}'],
+  ['static-number-tests-mixed', "export function run(a,b){const x=a?'2':b;return Number.isFinite(x)?1:Number.isNaN(x)?2:3;}"],
+  ['static-number-tests-optional', "export function run(a,b){return Number?.['isInteger']?.(a)&&Number.isSafeInteger(b)?1:0;}"],
   ['global-number-tests', 'export function run(a,b){return isNaN(a)?1:isFinite(a)?2:3;}'],
   ['global-number-tests-mixed', "export function run(a,b){const x=a?'not numeric':b;return isNaN(x)?1:isFinite(x)?2:3;}"],
   ['global-number-tests-snapshot', 'export function run(a,b){let x=a;const ok=isFinite(x,x=b);return ok?x:0;}'],

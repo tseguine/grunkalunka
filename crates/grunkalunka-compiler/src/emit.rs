@@ -868,6 +868,49 @@ impl Emitter<'_> {
                 self.output.push_str("ref.null eq\nstruct.new $gc_value\n");
                 self.set(*result);
             }
+            Op::NumberTest {
+                result,
+                input,
+                test,
+            } => {
+                use ir::NumberTest;
+                let boxed = self.function.values[input.0] == Type::ManagedValue;
+                if boxed {
+                    self.get(*input);
+                    self.output
+                        .push_str("struct.get $gc_value 0\ni32.const 3\ni32.eq\nif (result i32)\n");
+                }
+                let number = |this: &mut Self| {
+                    this.get(*input);
+                    if boxed {
+                        this.output.push_str("struct.get $gc_value 1\n");
+                    }
+                };
+                number(self);
+                if matches!(test, NumberTest::NaN) {
+                    number(self);
+                    self.output.push_str("f64.ne\n");
+                } else {
+                    // Ordered bounds exclude both infinities and NaN. Truncation
+                    // alone would accept infinities, and i64 conversion can trap.
+                    self.output.push_str("f64.abs\n");
+                    if matches!(test, NumberTest::SafeInteger) {
+                        self.output.push_str("f64.const 0x1p53\n");
+                    } else {
+                        self.output.push_str("f64.const inf\n");
+                    }
+                    self.output.push_str("f64.lt\n");
+                    if matches!(test, NumberTest::Integer | NumberTest::SafeInteger) {
+                        number(self);
+                        number(self);
+                        self.output.push_str("f64.trunc\nf64.eq\ni32.and\n");
+                    }
+                }
+                if boxed {
+                    self.output.push_str("else\ni32.const 0\nend\n");
+                }
+                self.set(*result);
+            }
             Op::ManagedToNumber { result, input } => {
                 self.get(*input);
                 self.output

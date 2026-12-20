@@ -217,3 +217,16 @@ fn coercing_number_tests_preserve_arguments_across_suspension() {
         &[(4.0, f64::INFINITY), (0.0, -0.0), (f64::NAN, 1.0)],
     );
 }
+
+#[test]
+fn static_number_tests_keep_the_original_value_across_suspension() {
+    compare_promises(
+        &[
+            "let x=a;const ok=Number.isInteger(x,(await b,x=b));return ok===Number.isInteger(a)?1:0;",
+            "return Number.isFinite(await a)?1:0;",
+            "const x=a?'2':b;return Number.isSafeInteger(x,await a)?1:0;",
+            "let n=0;try{Number.isNaN((n=1,a),await Promise.reject(b),n++);}catch(e){return n;}return 9;",
+        ],
+        &[(4.0, f64::INFINITY), (0.0, -0.0), (f64::NAN, 1.0)],
+    );
+}

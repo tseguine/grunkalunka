@@ -1750,6 +1750,14 @@ returns true and `isFinite()` returns false. Both functions evaluate
 surplus arguments even though only the first value determines the result.
 Local bindings with these names retain their own behavior.
 
+The static methods `Number.isNaN`, `Number.isFinite`, `Number.isInteger`
+and `Number.isSafeInteger` return false for missing and non-Number
+arguments without calling conversion hooks. They inspect the saved
+argument's runtime kind. Both integer checks accept negative zero and
+exclude infinities. Safe integers additionally require an absolute value
+below 2^53. The same calls work through literal keys and optional access
+on the pristine global Number object.
+
 Unary numeric operators, non-additive numeric binary operators, numeric
 compound assignment right operands and supported Math calls share this
 conversion. A literal can be folded at compile time. Stored Strings and

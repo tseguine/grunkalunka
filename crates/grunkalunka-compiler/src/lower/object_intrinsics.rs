@@ -25,14 +25,8 @@ pub(super) fn instance_test(
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum NumberTest {
-    NaN,
-    Finite,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ConversionCall {
-    NumberTest(NumberTest),
+    NumberTest { test: ir::NumberTest, coerce: bool },
     Number,
     String,
     Boolean,
@@ -43,6 +37,19 @@ pub(super) fn conversion_call(
     semantic: &Semantic<'_>,
     depth: usize,
 ) -> Option<ConversionCall> {
+    if let Some(name) = global_method(&call.callee, semantic, "Number", depth) {
+        let test = match name {
+            "isNaN" => ir::NumberTest::NaN,
+            "isFinite" => ir::NumberTest::Finite,
+            "isInteger" => ir::NumberTest::Integer,
+            "isSafeInteger" => ir::NumberTest::SafeInteger,
+            _ => return None,
+        };
+        return Some(ConversionCall::NumberTest {
+            test,
+            coerce: false,
+        });
+    }
     let Expression::Identifier(id) = closures::unwrapped(&call.callee, depth)? else {
         return None;
     };
@@ -51,8 +58,14 @@ pub(super) fn conversion_call(
     }
     match id.name.as_str() {
         "Number" => Some(ConversionCall::Number),
-        "isNaN" => Some(ConversionCall::NumberTest(NumberTest::NaN)),
-        "isFinite" => Some(ConversionCall::NumberTest(NumberTest::Finite)),
+        "isNaN" => Some(ConversionCall::NumberTest {
+            test: ir::NumberTest::NaN,
+            coerce: true,
+        }),
+        "isFinite" => Some(ConversionCall::NumberTest {
+            test: ir::NumberTest::Finite,
+            coerce: true,
+        }),
         "String" => Some(ConversionCall::String),
         "Boolean" => Some(ConversionCall::Boolean),
         _ => None,
@@ -200,21 +213,25 @@ pub(super) fn math_op(
     })
 }
 
+pub(super) fn intrinsic_call<'e, 'a>(node: &'e Expression<'a>) -> Option<&'e CallExpression<'a>> {
+    use oxc_ast::ast::ChainElement;
+    match node {
+        Expression::CallExpression(call) => Some(call),
+        Expression::ChainExpression(chain) => match &chain.expression {
+            ChainElement::CallExpression(call) => Some(call),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 pub(super) fn math_call<'e, 'a>(
     node: &'e Expression<'a>,
     semantic: &Semantic<'_>,
     depth: usize,
 ) -> Option<(&'e CallExpression<'a>, MathOp, usize)> {
-    use oxc_ast::ast::ChainElement;
     let (node, depth) = intrinsic_expression(node, depth)?;
-    let call = match node {
-        Expression::CallExpression(call) => call,
-        Expression::ChainExpression(chain) => match &chain.expression {
-            ChainElement::CallExpression(call) => call,
-            _ => return None,
-        },
-        _ => return None,
-    };
+    let call = intrinsic_call(node)?;
     // Only the supported methods are guaranteed to be present and callable.
     Some((call, math_op(call, semantic, depth)?, depth + 1))
 }

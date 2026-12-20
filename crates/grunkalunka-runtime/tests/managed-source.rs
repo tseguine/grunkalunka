@@ -3129,3 +3129,51 @@ fn coercing_number_tests_follow_javascript_for_scalars_and_saved_arguments() {
         "return isFinite(a as unknown as string)?1:0;",
     );
 }
+
+#[test]
+fn static_number_tests_check_kind_before_payload_and_preserve_argument_effects() {
+    for value in [
+        "a",
+        "a?b:'2'",
+        "a?'bad':NaN",
+        "a?true:b",
+        "a?b:null",
+        "a?b:undefined",
+        "a?b:{}",
+        "a?b:[]",
+        "false",
+        "'NaN'",
+        "'Infinity'",
+        "-0",
+        "9007199254740991",
+        "-9007199254740991",
+        "9007199254740992",
+        "-9007199254740992",
+        "1.7976931348623157e308",
+        "5e-324",
+        "1/0",
+        "-1/0",
+    ] {
+        compare(&format!(
+            "const x={value};return +Number.isNaN(x)+2*Number.isFinite(x)+4*Number.isInteger(x)+8*Number.isSafeInteger(x);"
+        ));
+    }
+    for body in [
+        "return Number.isNaN()||Number.isFinite()||Number.isInteger()||Number.isSafeInteger()?1:0;",
+        "return Number.isNaN('bad')||!isNaN('bad')||Number.isFinite('2')||!isFinite('2')?1:0;",
+        "let n=0;const o={valueOf:()=>++n};return Number.isInteger(o)?1:n;",
+        "let x=a,n=0;const p=Number.isInteger((n++,x),x=b,n++);return n===2&&p===Number.isInteger(a)?1:0;",
+        "let n=0;Number.isFinite(n++,n++);Number.isNaN(...[n++,b]);return n;",
+        "return Number['isInteger'](a)&&Number[`isSafeInteger`](b)?1:0;",
+        "const r=Number?.isFinite?.(a);return r===Number.isFinite(a)?1:0;",
+        "const f=x=>Number.isNaN(x);return f(a)?1:0;",
+        "const Number={isInteger:x=>false};return Number.isInteger(1)?1:0;",
+        "const o={ok:Number.isSafeInteger(a)};return o.ok?1:0;",
+    ] {
+        compare(body);
+    }
+    compare_typed(
+        "return Number.isInteger('1')?1:0;",
+        "return Number.isInteger('1' as unknown as number)?1:0;",
+    );
+}
