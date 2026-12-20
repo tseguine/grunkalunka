@@ -1615,6 +1615,9 @@ impl<'lower_s, 'lower_a> Lowering<'lower_s, 'lower_a> {
                     self.resume_boxed_primitive_await(node, regions, values)
                 }
                 Work::Destructure(task) => self.resume_destructure(task, regions, values, work)?,
+                Work::NumberTest(node, test) => {
+                    self.finish_number_test(node, test, regions, values);
+                }
                 Work::StringOperand(node, conversion) => {
                     self.finish_string_operand(node, conversion, regions, values)
                 }

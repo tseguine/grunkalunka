@@ -205,3 +205,15 @@ fn numeric_coercion_keeps_erasure_budgets_and_non_numeric_boundaries() {
         }
     }
 }
+
+#[test]
+fn coercing_number_tests_preserve_arguments_across_suspension() {
+    compare_promises(
+        &[
+            "let x=a;const ok=isFinite(x,(await b,x=b));return ok===isFinite(a)?1:0;",
+            "return isNaN(await a)?1:0;",
+            "let n=0;try{isNaN((n=1,a),await Promise.reject(b),n++);}catch(e){return n;}return 9;",
+        ],
+        &[(4.0, f64::INFINITY), (0.0, -0.0), (f64::NAN, 1.0)],
+    );
+}

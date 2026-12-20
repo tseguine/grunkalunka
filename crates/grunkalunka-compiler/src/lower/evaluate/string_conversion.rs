@@ -73,14 +73,21 @@ impl Lowering<'_, '_> {
                     Self::push(regions.current(), node, Op::Constant { result, value: 0.0 });
                     values.push(Value::Number(result));
                 }
-                object_intrinsics::ConversionCall::Boolean => {
+                object_intrinsics::ConversionCall::Boolean
+                | object_intrinsics::ConversionCall::NumberTest(_) => {
                     let result = self.value(Type::Predicate);
                     Self::push(
                         regions.current(),
                         node,
                         Op::Boolean {
                             result,
-                            value: false,
+                            // An omitted test argument converts undefined to NaN.
+                            value: matches!(
+                                kind,
+                                object_intrinsics::ConversionCall::NumberTest(
+                                    object_intrinsics::NumberTest::NaN
+                                )
+                            ),
                         },
                     );
                     values.push(Value::Predicate(result));
@@ -105,6 +112,10 @@ impl Lowering<'_, '_> {
             .as_expression()
             .ok_or_else(|| unsupported(node, "primitive conversion requires fixed arguments"))?;
         let (mode, conversion) = match kind {
+            object_intrinsics::ConversionCall::NumberTest(test) => {
+                work.push(Work::NumberTest(node, test));
+                (Mode::NumberCall, None)
+            }
             object_intrinsics::ConversionCall::Number => (Mode::NumberCall, None),
             object_intrinsics::ConversionCall::String => self.string_operand(first, first_depth)?,
             object_intrinsics::ConversionCall::Boolean => (Mode::Predicate, None),
@@ -121,6 +132,47 @@ impl Lowering<'_, '_> {
         }
         work.push(Work::Eval(first, first_depth, mode));
         Ok(())
+    }
+
+    pub(super) fn finish_number_test(
+        &mut self,
+        node: &Expression<'_>,
+        test: object_intrinsics::NumberTest,
+        regions: &mut Regions,
+        values: &mut Vec<Value>,
+    ) {
+        let input = values.pop().expect("numeric test operand").number();
+        let (operand, operator) = match test {
+            object_intrinsics::NumberTest::NaN => (input, Compare::NotEqual),
+            object_intrinsics::NumberTest::Finite => {
+                // In Wasm, x - x is zero for finite x and NaN for either
+                // infinity or NaN. Only NaN compares unequal to itself.
+                let difference = self.value(Type::Number);
+                Self::push(
+                    regions.current(),
+                    node,
+                    Op::Binary {
+                        result: difference,
+                        operator: Binary::Subtract,
+                        left: input,
+                        right: input,
+                    },
+                );
+                (difference, Compare::Equal)
+            }
+        };
+        let result = self.value(Type::Predicate);
+        Self::push(
+            regions.current(),
+            node,
+            Op::Compare {
+                result,
+                operator,
+                left: operand,
+                right: operand,
+            },
+        );
+        values.push(Value::Predicate(result));
     }
 
     pub(super) fn finish_string_operand(

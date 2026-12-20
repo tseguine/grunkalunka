@@ -3105,3 +3105,27 @@ fn numeric_string_assignment_source_original_rejection_executes() {
         "export function run(a,b){let x;({[a]:x}='text');return x===(a===0?'t':undefined)?1:0;}";
     common::compare_sources(source, source);
 }
+
+#[test]
+fn coercing_number_tests_follow_javascript_for_scalars_and_saved_arguments() {
+    for body in [
+        "return isNaN(a)?1:isFinite(a)?2:3;",
+        "return isNaN()&&!isFinite()&&isNaN(undefined)&&!isFinite(undefined)?1:0;",
+        "return isFinite(null)&&isFinite(false)&&!isNaN(true)&&!isNaN(null)?1:0;",
+        "const s=a?'0x20':'-Infinity';return isFinite(s)?1:isNaN(s)?2:3;",
+        "const s=a?'  ':'-0x1';return isNaN(s)?1:isFinite(s)?2:3;",
+        "const x=a?'not numeric':b;return isNaN(x)?1:isFinite(x)?2:3;",
+        "let x=a,n=0;const r=isFinite((n++,x),x=b,n++);return n===2&&r===isFinite(a)?1:0;",
+        "let n=0;isNaN(n++,n++);isFinite(n++);return n;",
+        "return isNaN(...[])&&isFinite(...['12',b])?1:0;",
+        "const f=x=>isFinite(x);return f(a)?1:0;",
+        "const o={ok:isNaN(a)};return o.ok===isNaN(a)?1:0;",
+        "const isFinite=x=>false;const isNaN=x=>true;return !isFinite(1)&&isNaN(1)?1:0;",
+    ] {
+        compare(body);
+    }
+    compare_typed(
+        "return isFinite(a)?1:0;",
+        "return isFinite(a as unknown as string)?1:0;",
+    );
+}

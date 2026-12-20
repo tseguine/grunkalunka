@@ -25,7 +25,14 @@ pub(super) fn instance_test(
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum NumberTest {
+    NaN,
+    Finite,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ConversionCall {
+    NumberTest(NumberTest),
     Number,
     String,
     Boolean,
@@ -44,6 +51,8 @@ pub(super) fn conversion_call(
     }
     match id.name.as_str() {
         "Number" => Some(ConversionCall::Number),
+        "isNaN" => Some(ConversionCall::NumberTest(NumberTest::NaN)),
+        "isFinite" => Some(ConversionCall::NumberTest(NumberTest::Finite)),
         "String" => Some(ConversionCall::String),
         "Boolean" => Some(ConversionCall::Boolean),
         _ => None,

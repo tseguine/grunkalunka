@@ -1744,6 +1744,12 @@ returns NaN. The first argument is saved while surplus arguments evaluate
 in source order, including across suspension. Object coercion and boxed
 Number construction remain outside this conversion.
 
+The global functions `isNaN` and `isFinite` use the same scalar conversion
+and return Booleans. A missing argument supplies Undefined, so `isNaN()`
+returns true and `isFinite()` returns false. Both functions evaluate
+surplus arguments even though only the first value determines the result.
+Local bindings with these names retain their own behavior.
+
 Unary numeric operators, non-additive numeric binary operators, numeric
 compound assignment right operands and supported Math calls share this
 conversion. A literal can be folded at compile time. Stored Strings and
