@@ -467,6 +467,11 @@ impl Emitter<'_> {
                 });
                 self.set(*result);
             }
+            Op::ManagedScalarNumber { result, input } => {
+                self.get(*input);
+                self.output.push_str("call $gc_to_number\n");
+                self.set(*result);
+            }
             Op::ManagedStringLength { result, input } => {
                 self.get(*input);
                 self.output.push_str(
@@ -1329,9 +1334,24 @@ impl Emitter<'_> {
                 operator,
                 left,
                 right,
+            }
+            | Op::ManagedScalarCompare {
+                result,
+                operator,
+                left,
+                right,
             } => {
                 self.get(*left);
                 self.get(*right);
+                if matches!(operation.kind, Op::ManagedScalarCompare { .. }) {
+                    let equality = matches!(operator, Compare::Equal | Compare::NotEqual);
+                    writeln!(
+                        self.output,
+                        "i32.const {}\ncall $gc_comparison_operands",
+                        i32::from(equality)
+                    )
+                    .unwrap();
+                }
                 self.output.push_str(match operator {
                     Compare::Less => "f64.lt\n",
                     Compare::LessEqual => "f64.le\n",
@@ -1944,18 +1964,36 @@ fn any_managed_key(op: &Op, predicate: impl Fn(&ir::ManagedKey) -> bool) -> bool
 }
 
 fn emit_managed_helpers(module: &ir::Module, output: &mut String) {
-    if module.functions.iter().any(|function| {
+    let scalar_comparisons = module.functions.iter().any(|function| {
         ir::any_operation(&function.body, &mut |op| {
-            matches!(op, Op::ManagedStringCompare { .. })
+            matches!(op, Op::ManagedScalarCompare { .. })
         })
-    }) {
+    });
+    if scalar_comparisons
+        || module.functions.iter().any(|function| {
+            ir::any_operation(&function.body, &mut |op| {
+                matches!(op, Op::ManagedStringCompare { .. })
+            })
+        })
+    {
         output.push_str(include_str!("emit/string_compare.wat"));
     }
-    if module.functions.iter().any(|function| {
-        ir::any_operation(&function.body, &mut |op| {
-            matches!(op, Op::ManagedScalarAdd { .. })
+    if scalar_comparisons {
+        output.push_str(include_str!("emit/scalar_compare.wat"));
+    }
+    let parses_numbers = scalar_comparisons
+        || module.functions.iter().any(|function| {
+            ir::any_operation(&function.body, &mut |op| {
+                matches!(op, Op::ManagedScalarNumber { .. })
+            })
+        });
+    if parses_numbers
+        || module.functions.iter().any(|function| {
+            ir::any_operation(&function.body, &mut |op| {
+                matches!(op, Op::ManagedScalarAdd { .. })
+            })
         })
-    }) {
+    {
         output.push_str(include_str!("emit/scalar_number.wat"));
     }
     if module.functions.iter().any(|function| {
@@ -1974,7 +2012,7 @@ fn emit_managed_helpers(module: &ir::Module, output: &mut String) {
     }) {
         output.push_str(include_str!("emit/scalar_string.wat"));
     }
-    if module.functions.iter().any(|function| {
+    let formats_numbers = module.functions.iter().any(|function| {
         ir::any_operation(&function.body, &mut |op| {
             matches!(
                 op,
@@ -1988,8 +2026,19 @@ fn emit_managed_helpers(module: &ir::Module, output: &mut String) {
                     )
                 })
         })
-    }) {
-        output.push_str(include_str!(concat!(env!("OUT_DIR"), "/ryu-tables.wat")));
+    });
+    if parses_numbers || formats_numbers {
+        output.push_str(include_str!("emit/mul_high.wat"));
+        output.push_str(if parses_numbers {
+            include_str!(concat!(env!("OUT_DIR"), "/decimal-tables.wat"))
+        } else {
+            include_str!(concat!(env!("OUT_DIR"), "/ryu-tables.wat"))
+        });
+    }
+    if parses_numbers {
+        output.push_str(include_str!("emit/string_number.wat"));
+    }
+    if formats_numbers {
         output.push_str(include_str!("emit/ryu.wat"));
         output.push_str(include_str!("emit/number_string.wat"));
     }
@@ -2072,7 +2121,11 @@ fn emit_managed_helpers(module: &ir::Module, output: &mut String) {
         indexed(output, include_str!("emit/array_slice.wat"));
     }
     output.push_str(string_concat::runtime(module));
-    output.push_str(string_methods::runtime(module));
+    let methods = string_methods::runtime(module);
+    if parses_numbers || !methods.is_empty() {
+        output.push_str(include_str!("emit/string_whitespace.wat"));
+    }
+    output.push_str(methods);
     output.push_str(string_methods::key_runtime(module));
     output.push_str(string_methods::repeat_runtime(module));
     output.push_str(string_methods::iteration_runtime(module));

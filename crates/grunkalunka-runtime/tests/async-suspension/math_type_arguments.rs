@@ -197,7 +197,6 @@ fn math_type_arguments_keep_runtime_bindings_and_admission_limits() {
         "const Math=a;return Math.abs<never>(b);",
         "return Math.random<never>(a);",
         "return Math.abs<never>(...a);",
-        "const s=a?'1':'2';return Math.abs<never>(s);",
         "return Math.abs<never>({});",
         "return Math.abs<never>(1n);",
         "return Math.abs<never>(absent);",
@@ -214,6 +213,10 @@ fn math_type_arguments_keep_runtime_bindings_and_admission_limits() {
 fn math_references_erase_types_and_keep_async_argument_order() {
     use grunkalunka_compiler::{compile, compile_value};
     for (js, ts) in [
+        (
+            "const s=a?'1':'2';return Math.abs(s);",
+            "const s=a?'1':'2';return Math.abs<never>(s);",
+        ),
         ("return Math?.abs(a);", "return Math?.abs(a)!;"),
         ("return (Math.abs)(a);", "return (Math.abs<never>)(a);"),
         ("return Math.abs?.(a);", "return Math.abs?.<never>(a);"),

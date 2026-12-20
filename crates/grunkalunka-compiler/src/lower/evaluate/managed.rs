@@ -27,6 +27,8 @@ pub(super) enum ManagedWork<'e, 'a> {
     SpreadCopy(&'e Expression<'a>),
     ArrayLength(&'e Expression<'a>),
     StringLength(&'e Expression<'a>),
+    ScalarNumber(&'e Expression<'a>),
+    ScalarCompare(&'e Expression<'a>, Compare),
     ScalarAdd {
         node: &'e Expression<'a>,
         numbers: bool,
@@ -1134,6 +1136,22 @@ impl Lowering<'_, '_> {
                     return Ok(true);
                 }
             }
+            let left = binary.left.node_id();
+            let right = binary.right.node_id();
+            // Preserve the pure String and nullish equality fast paths.
+            // Otherwise resolve the actual pair of kinds after both operands run.
+            if (self.stored.may_be_string(left) || self.stored.may_be_string(right))
+                && self.stored.scalar_string_operand(left)
+                && self.stored.scalar_string_operand(right)
+                && !(self.stored.string(left) && self.stored.string(right))
+                && !(matches!(left_test, Compare::Equal | Compare::NotEqual)
+                    && (self.stored.nullish(left) || self.stored.nullish(right)))
+            {
+                work.push(Work::Managed(ManagedWork::ScalarCompare(node, left_test)));
+                work.push(Work::Eval(&binary.right, depth + 1, Mode::Managed));
+                work.push(Work::Eval(&binary.left, depth + 1, Mode::Managed));
+                return Ok(true);
+            }
         }
         if matches!(mode, Mode::Predicate)
             && let Expression::BinaryExpression(binary) = node
@@ -1849,6 +1867,32 @@ impl Lowering<'_, '_> {
                     regions.current(),
                     node,
                     Op::ManagedArrayLength { result, array },
+                );
+                values.push(Value::Number(result));
+            }
+            ManagedWork::ScalarCompare(node, operator) => {
+                let right = values.pop().expect("scalar comparison right").id();
+                let left = values.pop().expect("scalar comparison left").id();
+                let result = self.value(Type::Predicate);
+                Self::push(
+                    regions.current(),
+                    node,
+                    Op::ManagedScalarCompare {
+                        result,
+                        operator,
+                        left,
+                        right,
+                    },
+                );
+                values.push(Value::Predicate(result));
+            }
+            ManagedWork::ScalarNumber(node) => {
+                let input = values.pop().expect("numeric conversion operand").id();
+                let result = self.value(Type::Number);
+                Self::push(
+                    regions.current(),
+                    node,
+                    Op::ManagedScalarNumber { result, input },
                 );
                 values.push(Value::Number(result));
             }

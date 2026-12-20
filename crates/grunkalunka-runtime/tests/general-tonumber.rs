@@ -68,6 +68,92 @@ fn node(script: &str, expected: &str) {
 }
 
 #[test]
+fn stored_string_number_grammar_and_binary64_rounding_match_native_js() {
+    // Select the spelling in the guest so the conversion sees a stored String.
+    // Include both sides of the exact halfway point between 1 and 1 + 2^-52.
+    let spellings = [
+        "",
+        r"\t\n\u00a0\ufeff\u2028",
+        r"\u3000-0.00e7\u2029",
+        r"\u00851",
+        r"1\ud800",
+        "+",
+        ".",
+        ".5e2",
+        "1.e-2",
+        "1e+",
+        "1_0",
+        "1 2",
+        "Infinity",
+        "+Infinity",
+        "-Infinity",
+        "infinity",
+        "-0x1",
+        "+0b1",
+        "0x",
+        "0O37",
+        "0o8",
+        "0B101",
+        "0b12",
+        "0x20000000000001",
+        "0x20000000000003",
+        "0x8000000000000401",
+        "1e99999999999",
+        "-1e-99999999999",
+        "0e99999999999",
+        "1.00000000000000011102230246251565404236316680908203124",
+        "1.00000000000000011102230246251565404236316680908203125",
+        "1.00000000000000011102230246251565404236316680908203126",
+        "9007199254740993.0",
+        "9007199254740995.0",
+        "2.4703282292062327e-324",
+        "2.4703282292062328e-324",
+        "5e-324",
+        "2.2250738585072014e-308",
+        // Near a midpoint but resolvable with the shared 125-bit powers.
+        "1.514170812319648e+274",
+        "1.7976931348623157e308",
+        "1.7976931348623159e308",
+    ];
+    let mut body = String::from("const s=");
+    for (i, spelling) in spellings.iter().enumerate() {
+        body.push_str(&format!("a==={i}?'{spelling}':"));
+    }
+    body.push_str("'';return Number(s);");
+    let source = format!("export function run(a,b){{{body}}}");
+    let artifact = compile(&source, false).unwrap();
+    assert!(artifact.wat.contains("call $gc_to_number"));
+    let mut instance = NumericInstance::new(&artifact.wasm).unwrap();
+    let mut results = Vec::new();
+    for (i, spelling) in spellings.iter().enumerate() {
+        let n = instance
+            .run(i as f64, 0.0)
+            .unwrap_or_else(|e| panic!("{spelling}: {e}"));
+        results.push(encode(&Value::Number(n)));
+    }
+    let script = format!(
+        r#"
+const assert = require('node:assert/strict');
+const native = Function('a', 'b', {body:?});
+const wasm = new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from({:?}))).exports.run;
+const wasmtime = [{}];
+const bits = new DataView(new ArrayBuffer(8));
+for (let i = 0; i < wasmtime.length; i++) {{
+    const expected = native(i, 0);
+    assert.ok(Object.is(wasm(i, 0), expected), 'Node Wasm spelling ' + i);
+    bits.setFloat64(0, expected);
+    const hex = Number.isNaN(expected) ? 'nan' : bits.getBigUint64(0).toString(16).padStart(16, '0');
+    assert.deepEqual(wasmtime[i], [3, hex], 'Wasmtime spelling ' + i);
+}}
+console.log('PASS');
+"#,
+        artifact.wasm,
+        results.join(",")
+    );
+    node(&script, "PASS");
+}
+
+#[test]
 fn canonical_primitive_arithmetic_matches_fixed_numeric_goldens() {
     let inputs = [
         ("undefined", f64::NAN),
@@ -317,7 +403,6 @@ fn primitive_coercion_does_not_widen_other_source_contracts() {
     for body in [
         "return null;",
         "return true;",
-        "const s=a?\"1\":\"2\";return +s;",
         "return {}+a;",
         "return +value; let value=null;",
         "const value=null; value=1; return +value;",

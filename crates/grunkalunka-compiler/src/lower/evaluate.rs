@@ -3258,6 +3258,9 @@ impl<'lower_s, 'lower_a> Lowering<'lower_s, 'lower_a> {
                         ) && self.stored.may_be_string(node.node_id())
                         {
                             schedule_selection(work, node, depth, mode)?;
+                        } else if self.stored.boxed_scalar_with_string(node.node_id()) {
+                            work.push(Work::Managed(managed::ManagedWork::ScalarNumber(node)));
+                            work.push(Work::Eval(node, depth, Mode::Managed));
                         } else if matches!(mode, Mode::Numeric) {
                             numeric(self, work, node, depth);
                         } else {
