@@ -27,12 +27,10 @@ explicit. Consult the [feature train](javascript-feature-train.md) and dedicated
 feature contracts for current managed admission; the numeric-only descriptions
 below do not describe the complete implemented source surface.
 
-[Synchronous local source errors](synchronous-errors.md) now compose with these
-profiles: a same-function lexical catch receives a primitive throw, including
-inside named helpers and runtime closures. Synchronous finally preserves or
-overrides pending completions while retaining the function's existing result
-lane. Cross-call throw propagation and
-uncaught synchronous throws remain outside the current return ABI.
+[Synchronous source errors](synchronous-errors.md) propagate primitive
+throws through named helpers and closures to the nearest enclosing catch.
+Cleanup can preserve or replace a pending completion. A private Wasm result
+carries the throw across calls. The public entry still requires a normal return.
 
 Numeric/primitive IR cells retain a fixed `Number`, `Predicate` or `General` type. Source lowering
 keeps Number and immutable Boolean const cells scalar where admitted;

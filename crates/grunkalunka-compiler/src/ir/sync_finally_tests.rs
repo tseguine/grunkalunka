@@ -143,11 +143,8 @@ fn ordinary_finally_does_not_authorize_numeric_throws() {
             // Even an overriding return does not establish a catch contract.
             finalizer.exit = Exit::Return(fixture.input);
         }
-        assert!(
-            verify_module(&fixture.module)
-                .unwrap_err()
-                .contains("invalid region exit contract")
-        );
+        verify_module(&fixture.module).unwrap();
+        assert!(crate::emit::emit(&fixture.module).is_err());
 
         let function = &mut fixture.module.functions[0];
         let protected = function.body.operations.pop().unwrap().kind;

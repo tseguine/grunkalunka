@@ -890,7 +890,7 @@
     {
       "id": "exceptions",
       "kind": "open-requirement",
-      "assessment": "Locally caught primitive throws and finally execute synchronously. Throws across synchronous calls, uncaught synchronous throws and broader exception values still need completion/unwinding semantics.",
+      "assessment": "Primitive throws propagate through synchronous helpers, closures and finally to an enclosing catch. Uncaught entry throws and broader exception values still need completion semantics.",
       "evidence": [
         {
           "source": "https://tc39.es/ecma262/multipage/ecmascript-language-statements-and-declarations.html#sec-try-statement",

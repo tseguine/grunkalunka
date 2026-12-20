@@ -1179,7 +1179,14 @@ pub(crate) fn emit_async(module: &ir::Module) -> Result<String, String> {
         output.push_str(cells::MEMORY);
     }
     if has_closures {
-        output.push_str(&closures::table(module, true, starters, gc_closures, 0));
+        output.push_str(&closures::table(
+            module,
+            true,
+            starters,
+            gc_closures,
+            0,
+            false,
+        ));
     }
     if gc_closures {
         output.push_str(&super::gc_closures::module_globals(module));
@@ -1541,8 +1548,15 @@ pub(crate) fn emit_async(module: &ir::Module) -> Result<String, String> {
             layout::closure_value(function.return_type, gc_closures).wat
         };
         writeln!(header, " (result {result_wat})").unwrap();
-        let (body, remainder) =
-            emit_function(function, header, errors, gc_closures, error_kinds, 0);
+        let (body, remainder) = emit_function(
+            function,
+            header,
+            errors,
+            gc_closures,
+            error_kinds,
+            0,
+            Default::default(),
+        );
         output.push_str(&body);
         needs_remainder |= remainder;
     }

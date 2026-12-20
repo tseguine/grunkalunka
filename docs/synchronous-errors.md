@@ -1,18 +1,21 @@
 # Synchronous source errors
 
-The synchronous numeric, primitive-return and A1 service profiles admit
-`try/catch`, `try/finally`, `try/catch/finally` and primitive `throw` when a lexical
-handler in the same source function catches the throw. Named helpers and runtime closures can contain
-their own handlers. This gives ordinary handlers a local recovery path without
-changing the public return ABI or introducing a Promise activation.
+The numeric, primitive-return and A1 service profiles support synchronous
+`try/catch`, `try/finally`, `try/catch/finally` and primitive `throw`. A caller
+can catch a reason from a named helper, an inlined arrow or a runtime closure.
+The exported `run` signature is unchanged.
 
 ```js
+function check(x, y) {
+  if (x < 0) throw y;
+  return x;
+}
+
 export function run(a, b) {
   try {
-    if (a < 0) throw a;
-    return a + b;
+    return check(a, b) + 1;
   } catch (reason) {
-    return b - (+reason);
+    return 7 + (+reason);
   }
 }
 ```
@@ -31,21 +34,27 @@ from one entry observe writes to their shared cell. An omitted catch binding
 also works. Existing lexical shadowing, TDZ, statement/local and depth budgets
 still apply. Statements after a guaranteed abrupt completion remain rejected.
 
-The source cursor asks the semantic ancestor chain whether a throw has a
-protected lexical handler before the next function boundary. It does not infer
-that a caller's catch handles a throw inside a helper or lifted arrow. The IR
-verifier and direct-emitter routing scan enforce the same function boundary;
-both walk nested regions iteratively. The direct emitter reuses its existing
-reason copy and handler branch without adding a queue or a runtime import.
+## Calls and handlers
 
-This boundary is an implementation limit, not a JavaScript rule. JavaScript
-exceptions can cross function calls; that propagation needs a separate private
-call completion contract here. Uncaught synchronous throws, managed String,
-object, function and Promise reasons, catch patterns and labels
-remain outside this slice. Async source errors retain
-[their existing completion and reaction behavior](async-throw.md).
-Calling a synchronous helper from an async function does not widen that
-helper's throw-reason contract; the async caller can still throw raw Promises.
+A direct-module pass walks verified regions and propagates possible throws
+through calls without an intervening handler. Recursive calls use the same
+worklist. A call in a catch handler can throw to an outer handler. A finalizer
+runs before propagation continues. Inline bodies retain their own return
+destination and inherit the surrounding throw destination.
+
+When a private callee may throw, the caller checks a pair of Wasm results
+before using the ordinary result. The pair carries the primitive reason on a
+throw. Both the pair and pending cleanup values belong to the activation.
+[ADR 0024](adr/0024-synchronous-call-results.md) describes the layout and cost.
+
+The compiler still needs to rule out an escape from `run`. It groups indirect
+targets by logical signature, so two unrelated closures of the same signature
+can require a catch even when only one can throw. The analysis treats a
+finalizer as a potential propagation path even if it always returns.
+Managed String, object, function and Promise reasons, catch patterns and labels
+remain outside this implementation. Async modules keep
+[their existing completion and reaction behavior](async-throw.md), including
+the local catch requirement for their synchronous helpers.
 
 ## Synchronous cleanup
 
@@ -64,12 +73,8 @@ there is no new public return tag, runtime import, queue or persistent frame
 lane. The [design record](adr/0021-synchronous-finally-completions.md) describes
 the routing and alternatives.
 
-Ordinary helpers invoked by async callers retain these synchronous rules.
-An actual async finalizer keeps its existing raw return capture and delayed
-Promise resolution/adoption. Finally itself does not authorize a synchronous
-throw: even a finalizer that would suppress a throw by returning still requires
-that throw to have a same-function lexical catch under this bounded profile.
-Labels and uncaught/cross-call throw propagation remain separate work.
+An async finalizer keeps its existing raw return capture and delayed
+Promise resolution or adoption.
 
 ## Host failures and application composition
 
@@ -94,6 +99,8 @@ exercise 128 source locals and admitted/just-rejected nested handlers on a
 2 MiB native stack. Direct IR tests separately check scope, reason types,
 function boundaries and deeply nested iterative routing.
 
+[`compiled-values.rs`](../crates/grunkalunka-runtime/tests/compiled-values.rs)
+checks caller-visible reason tags and Number bits on the fast PR path.
 The async suspension suite invokes synchronous helpers and retained catch
 closures across awaits. [`a1_ui_import.rs`](../crates/grunkalunka-runtime/tests/a1_ui_import.rs)
 compares provider arguments, state and results with the actual Rust/WIT service.

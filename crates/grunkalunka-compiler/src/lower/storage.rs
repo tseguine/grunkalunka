@@ -169,14 +169,15 @@ pub(super) fn arrow_returns<'n, 'a: 'n>(
     let oxc_ast::ast::ArrowFunctionBody::FunctionBody(body) = &arrow.body else {
         unreachable!("block arrow body")
     };
-    if body
+    // Only successful paths contribute a return type. Preserve the separate
+    // settlement rules for async arrows and the implicit-undefined case.
+    let completion = body
         .statements
         .iter()
         .fold(Completion::NORMAL, |completion, statement| {
             completion.then(completion_shape(statement, 0))
-        })
-        != Completion::RETURN
-    {
+        });
+    if !completion.returns_or_throws() || (arrow.r#async && completion.throws) {
         return None;
     }
     block_results::return_statements(semantic, arrow.node_id.get())
@@ -194,18 +195,19 @@ pub(super) fn arrow_number_result_shape<'a>(
     mut is_number_symbol: impl FnMut(SymbolId) -> bool,
 ) -> bool {
     arrow_returns(arrow, semantic).is_some_and(|expressions| {
-        !expressions.is_empty()
-            && expressions.into_iter().all(|expression| {
-                number_result_shape(
-                    expression,
-                    0,
-                    semantic,
-                    functions,
-                    calls,
-                    &mut is_number_call,
-                    &mut is_number_symbol,
-                )
-            })
+        // An always-throwing body has no observable normal result. The
+        // scalar lane is a valid placeholder even in a mixed target group.
+        expressions.into_iter().all(|expression| {
+            number_result_shape(
+                expression,
+                0,
+                semantic,
+                functions,
+                calls,
+                &mut is_number_call,
+                &mut is_number_symbol,
+            )
+        })
     })
 }
 

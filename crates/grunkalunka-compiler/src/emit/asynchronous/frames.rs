@@ -168,6 +168,7 @@ impl<'a> Frame<'a> {
                 cell_offsets,
                 arena_temp,
                 call_boundary: None,
+                sync_calls: Default::default(),
                 output: String::new(),
                 loop_to: None,
                 return_to: None,

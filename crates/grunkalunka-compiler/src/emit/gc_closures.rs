@@ -252,6 +252,9 @@ impl Emitter<'_> {
         if let Some(boundary) = &self.call_boundary {
             self.output.push_str(&boundary.restore);
         }
+        if self.sync_calls.indirect {
+            self.check_call_completion();
+        }
         let ty = self.function.values[result.0];
         if ty.is_managed() {
             // The private ABI shares eqref; the verified signature retains the

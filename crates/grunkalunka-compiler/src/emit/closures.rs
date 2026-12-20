@@ -22,14 +22,16 @@ pub(super) fn table(
     starters: bool,
     gc: bool,
     function_index_offset: usize,
+    fallible: bool,
 ) -> String {
+    let suffix = sync_calls::suffix(fallible);
     let params = if gc {
         "(ref null $gc_frame) (ref null $gc_frame)"
     } else {
         "i32 i32"
     };
     let mut output = format!(
-        "(type $closure (func (param {params}) (result {})))\n(table {} funcref)\n",
+        "(type $closure (func (param {params}) (result {}{suffix})))\n(table {} funcref)\n",
         layout::value(Type::Number).wat,
         module.functions.len()
     );
@@ -40,7 +42,7 @@ pub(super) fn table(
     {
         writeln!(
             output,
-            "(type $closure_pair (func (param {params}) (result {})))",
+            "(type $closure_pair (func (param {params}) (result {}{suffix})))",
             layout::closure_value(Type::Closure(0), gc).wat
         )
         .unwrap();
@@ -53,7 +55,7 @@ pub(super) fn table(
     }) {
         writeln!(
             output,
-            "(type $closure_general (func (param {params}) (result {})))",
+            "(type $closure_general (func (param {params}) (result {}{suffix})))",
             layout::value(Type::General).wat
         )
         .unwrap();
@@ -65,7 +67,7 @@ pub(super) fn table(
     {
         writeln!(
             output,
-            "(type $closure_promise (func (param {params}) (result i32)))"
+            "(type $closure_promise (func (param {params}) (result i32{suffix})))"
         )
         .unwrap();
     }
@@ -78,7 +80,7 @@ pub(super) fn table(
         // eqref avoids a forward reference into managed.wat's later type group.
         writeln!(
             output,
-            "(type $closure_managed (func (param {params}) (result (ref null eq))))"
+            "(type $closure_managed (func (param {params}) (result (ref null eq){suffix})))"
         )
         .unwrap();
     }
@@ -212,6 +214,9 @@ impl Emitter<'_> {
         .unwrap();
         if let Some(boundary) = &self.call_boundary {
             self.output.push_str(&boundary.restore);
+        }
+        if self.sync_calls.indirect {
+            self.check_call_completion();
         }
         self.set(result);
     }

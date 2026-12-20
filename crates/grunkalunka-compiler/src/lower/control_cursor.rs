@@ -1167,7 +1167,11 @@ impl<'s, 'ast> Lowering<'s, 'ast> {
                             } else if let Statement::ThrowStatement(statement) = source {
                                 self.statement_depth = depth;
                                 self.admit_source_statement(source, depth)?;
-                                if !self.allow_await
+                                // In synchronous modules the verified call graph determines
+                                // whether a reason can escape run. Async helpers still need a
+                                // handler of their own.
+                                if self.allow_async_closures
+                                    && !self.allow_await
                                     && !source_errors::locally_caught(
                                         statement.node_id.get(),
                                         self.semantic,

@@ -302,6 +302,25 @@ fn host_fuel_failures_remain_terminal_in_the_body_and_finalizer() {
 }
 
 #[test]
+fn sync_calls_unwind_cleanup_in_order_and_allow_replacement() {
+    for body in [
+        "const fail=()=>{try{throw a;}finally{return b;}};try{return fail();}catch(e){return +e;}",
+        "const fail=()=>{try{if(a)throw b;return 0;}finally{a;}};try{return fail();}catch(e){return +e;}",
+        "let n=0;let f=x=>{try{n++;if(x)throw b;return 3;}finally{n=n*10+2;}};try{try{f(a);n+=100;}finally{n=n*10+3;}}catch(e){return n+(+e);}return n;",
+        "let f=x=>{if(x)throw b;return 0;};try{try{return f(a);}finally{if(b)return 42;}}catch(e){return +e;}",
+        "let f=x=>{if(x)throw b;return 3;};let n=0;for(let i=0;i<3;i++){try{n+=f(i);}catch(e){n+=1;continue;}finally{n=n*10+2;}}return n;",
+    ] {
+        compare(body);
+    }
+    for source in [
+        "function f(x,y){try{if(x)throw y;return 3;}finally{if(y)throw x;}}export function run(a,b){try{return f(a,b);}catch(e){return +e;}}",
+        "function f(x,y){if(x)throw y;return 0;}export function run(a,b){let n=0,r=0;try{r=f(a,b);}catch(e){r=+e;}finally{n++;}return n+r;}",
+    ] {
+        common::compare_sources(source, source);
+    }
+}
+
+#[test]
 fn finalizers_do_not_authorize_escaping_throws_or_unsupported_reason_values() {
     for body in [
         "try{throw a;}finally{return b;}",
@@ -309,8 +328,6 @@ fn finalizers_do_not_authorize_escaping_throws_or_unsupported_reason_values() {
         "try{try{throw 'text';}finally{b;}}catch(e){return 0;}",
         "try{try{throw {value:a};}finally{b;}}catch(e){return 0;}",
         "try{try{throw [a];}finally{b;}}catch(e){return 0;}",
-        "const fail=()=>{try{throw a;}finally{return b;}};try{return fail();}catch(e){return +e;}",
-        "const fail=()=>{try{if(a)throw b;return 0;}finally{a;}};try{return fail();}catch(e){return +e;}",
         "try{throw a;}catch({value}){return 0;}finally{b;}",
         "outer:for(let i=0;i<2;i++){while(b){try{break outer;}finally{b;}}}return a;",
         "try{throw a;}catch(e){return +e;}finally{return +e;}",
