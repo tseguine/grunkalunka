@@ -609,6 +609,32 @@ fn omitted_local_arrow_results_keep_exact_primitive_tags() {
 }
 
 #[test]
+fn closure_inputs_convert_missing_values_and_strings_in_both_profiles() {
+    let mut pairs = Vec::new();
+    for (body, expected) in [
+        ("const make=x=>()=>++x;const f=make();return f();", f64::NAN),
+        ("let f=x=>+x;return f('text');", f64::NAN),
+        ("let f=x=>+x;return f('12.5');", 12.5),
+    ] {
+        let source = format!("export function run(a,b){{{body}}}");
+        for ts in [false, true] {
+            let artifact = compile(&source, ts).unwrap();
+            let actual = NumericInstance::new(&artifact.wasm)
+                .unwrap()
+                .run(4.0, 2.0)
+                .unwrap();
+            if expected.is_nan() {
+                assert!(actual.is_nan(), "{source}: {actual}");
+            } else {
+                assert_eq!(actual, expected, "{source}");
+            }
+        }
+        pairs.push((source.clone(), source));
+    }
+    compare_primitive_sources(pairs);
+}
+
+#[test]
 fn omitted_runtime_closure_results_keep_exact_primitive_tags() {
     compare_primitive_sources(
         [

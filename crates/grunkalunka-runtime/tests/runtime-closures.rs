@@ -243,7 +243,6 @@ fn runtime_general_frames_retain_width_and_input_guards() {
             "export function run(a,b){{let f=({parameters},extra)=>+extra;return f({arguments},true);}}"
         ),
         "export function run(a,b){let f=(x=a)=>+x;return f(null);}".into(),
-        "export function run(a,b){let f=x=>+x;return f('text');}".into(),
         "export function run(a,b){let f=x=>+x;return f({});}".into(),
         "export function run(a,b){let f=x=>+x;return f([]);}".into(),
         "export function run(a,b){let f=x=>+x;return f(...a);}".into(),
