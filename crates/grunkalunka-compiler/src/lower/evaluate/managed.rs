@@ -720,7 +720,7 @@ impl Lowering<'_, '_> {
             work.push(Work::Eval(node, depth, Mode::Managed));
             return Ok(true);
         }
-        if let Expression::CallExpression(call) = node
+        if let Some(call) = object_intrinsics::intrinsic_call(node)
             && let Some(kind) = object_intrinsics::conversion_call(call, self.semantic, depth + 1)
         {
             match kind {
@@ -736,7 +736,7 @@ impl Lowering<'_, '_> {
                     _ => return Ok(false),
                 },
                 object_intrinsics::ConversionCall::Boolean
-                | object_intrinsics::ConversionCall::NumberTest(_) => {
+                | object_intrinsics::ConversionCall::NumberTest { .. } => {
                     boolean_consumer(node, mode, "this call produces a primitive Boolean", work)?
                 }
                 object_intrinsics::ConversionCall::String => match mode {

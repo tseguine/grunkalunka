@@ -55,9 +55,7 @@ impl Lowering<'_, '_> {
         values: &mut Vec<Value>,
         work: &mut Vec<Work<'e, 'a>>,
     ) -> Result<(), String> {
-        let Expression::CallExpression(call) = node else {
-            unreachable!("validated conversion call")
-        };
+        let call = object_intrinsics::intrinsic_call(node).expect("validated conversion call");
         let arguments = invocation::plain_arguments(&call.arguments);
         if arguments.len() > 1000 {
             return Err(unsupported(
@@ -74,7 +72,7 @@ impl Lowering<'_, '_> {
                     values.push(Value::Number(result));
                 }
                 object_intrinsics::ConversionCall::Boolean
-                | object_intrinsics::ConversionCall::NumberTest(_) => {
+                | object_intrinsics::ConversionCall::NumberTest { .. } => {
                     let result = self.value(Type::Predicate);
                     Self::push(
                         regions.current(),
@@ -84,9 +82,10 @@ impl Lowering<'_, '_> {
                             // An omitted test argument converts undefined to NaN.
                             value: matches!(
                                 kind,
-                                object_intrinsics::ConversionCall::NumberTest(
-                                    object_intrinsics::NumberTest::NaN
-                                )
+                                object_intrinsics::ConversionCall::NumberTest {
+                                    test: ir::NumberTest::NaN,
+                                    coerce: true
+                                }
                             ),
                         },
                     );
@@ -112,9 +111,16 @@ impl Lowering<'_, '_> {
             .as_expression()
             .ok_or_else(|| unsupported(node, "primitive conversion requires fixed arguments"))?;
         let (mode, conversion) = match kind {
-            object_intrinsics::ConversionCall::NumberTest(test) => {
+            object_intrinsics::ConversionCall::NumberTest { test, coerce } => {
                 work.push(Work::NumberTest(node, test));
-                (Mode::NumberCall, None)
+                let mode = if coerce {
+                    Mode::NumberCall
+                } else if self.stored.number(first.node_id()) {
+                    Mode::Number
+                } else {
+                    Mode::Managed
+                };
+                (mode, None)
             }
             object_intrinsics::ConversionCall::Number => (Mode::NumberCall, None),
             object_intrinsics::ConversionCall::String => self.string_operand(first, first_depth)?,
@@ -137,39 +143,19 @@ impl Lowering<'_, '_> {
     pub(super) fn finish_number_test(
         &mut self,
         node: &Expression<'_>,
-        test: object_intrinsics::NumberTest,
+        test: ir::NumberTest,
         regions: &mut Regions,
         values: &mut Vec<Value>,
     ) {
-        let input = values.pop().expect("numeric test operand").number();
-        let (operand, operator) = match test {
-            object_intrinsics::NumberTest::NaN => (input, Compare::NotEqual),
-            object_intrinsics::NumberTest::Finite => {
-                // In Wasm, x - x is zero for finite x and NaN for either
-                // infinity or NaN. Only NaN compares unequal to itself.
-                let difference = self.value(Type::Number);
-                Self::push(
-                    regions.current(),
-                    node,
-                    Op::Binary {
-                        result: difference,
-                        operator: Binary::Subtract,
-                        left: input,
-                        right: input,
-                    },
-                );
-                (difference, Compare::Equal)
-            }
-        };
+        let input = values.pop().expect("numeric test operand").id();
         let result = self.value(Type::Predicate);
         Self::push(
             regions.current(),
             node,
-            Op::Compare {
+            Op::NumberTest {
                 result,
-                operator,
-                left: operand,
-                right: operand,
+                input,
+                test,
             },
         );
         values.push(Value::Predicate(result));

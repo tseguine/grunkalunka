@@ -349,6 +349,14 @@ pub(crate) enum Binary {
     ShiftRight,
     ShiftRightUnsigned,
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum NumberTest {
+    NaN,
+    Finite,
+    Integer,
+    SafeInteger,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Compare {
     Less,
@@ -1132,6 +1140,11 @@ pub(crate) enum Op {
         left: ValueId,
         right: ValueId,
     },
+    NumberTest {
+        result: ValueId,
+        input: ValueId,
+        test: NumberTest,
+    },
     Compare {
         result: ValueId,
         operator: Compare,
@@ -1427,6 +1440,7 @@ fn protected_region_cannot_throw(region: &Region) -> bool {
                     | Op::Pack { .. }
                     | Op::Unary { .. }
                     | Op::Binary { .. }
+                    | Op::NumberTest { .. }
                     | Op::Compare { .. }
                     | Op::NumberFromPredicate { .. }
                     | Op::Truthy { .. }
@@ -1988,6 +2002,14 @@ impl Verifier<'_> {
             Op::ManagedPrimitive { result, input } => {
                 self.value(*input, Type::General, visible, span)?;
                 self.define(*result, Type::ManagedValue, visible, span)?;
+            }
+            Op::NumberTest { result, input, .. } => {
+                let ty = match self.function.values.get(input.0) {
+                    Some(Type::Number) => Type::Number,
+                    _ => Type::ManagedValue,
+                };
+                self.value(*input, ty, visible, span)?;
+                self.define(*result, Type::Predicate, visible, span)?;
             }
             Op::ManagedToNumber { result, input } => {
                 self.value(*input, Type::ManagedValue, visible, span)?;
@@ -3503,6 +3525,43 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn number_tests_require_visible_numbers_or_managed_values_and_predicate_results() {
+        let mut f = function(
+            vec![
+                Op::Constant {
+                    result: ValueId(0),
+                    value: 1.0,
+                },
+                Op::Boolean {
+                    result: ValueId(1),
+                    value: false,
+                },
+                Op::NumberTest {
+                    input: ValueId(0),
+                    result: ValueId(2),
+                    test: NumberTest::Finite,
+                },
+            ],
+            Exit::Return(ValueId(0)),
+        );
+        f.values = vec![Type::Number, Type::Predicate, Type::Predicate];
+        verify(&f).unwrap();
+        for input in [ValueId(1), ValueId(99), ValueId(0)] {
+            f.body.operations[2].kind = Op::NumberTest {
+                input,
+                result: ValueId(2),
+                test: NumberTest::Finite,
+            };
+            assert_eq!(verify(&f).is_ok(), input == ValueId(0));
+        }
+        f.values[2] = Type::Number;
+        assert!(verify(&f).is_err());
+        f.values[2] = Type::Predicate;
+        f.body.operations.swap(0, 2);
+        assert!(verify(&f).is_err());
     }
 
     #[test]

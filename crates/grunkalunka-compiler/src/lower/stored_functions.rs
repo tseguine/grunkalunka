@@ -1270,7 +1270,7 @@ impl Fields {
                         object_intrinsics::ConversionCall::Number => Origin::Number,
                         object_intrinsics::ConversionCall::String => Origin::String,
                         object_intrinsics::ConversionCall::Boolean
-                        | object_intrinsics::ConversionCall::NumberTest(_) => Origin::Boolean,
+                        | object_intrinsics::ConversionCall::NumberTest { .. } => Origin::Boolean,
                     }))
                 }
                 AstKind::CallExpression(call) => Some(Rule::Call(
@@ -1568,7 +1568,11 @@ impl Fields {
                     Some(Rule::Copy(vec![a.right.node_id()]))
                 }
                 AstKind::ChainExpression(chain) => Some(
-                    if chain
+                    if matches!(
+                        &chain.expression,
+                        oxc_ast::ast::ChainElement::CallExpression(call)
+                            if object_intrinsics::conversion_call(call, semantic, 0).is_some()
+                    ) || chain
                         .expression
                         .as_member_expression()
                         .is_some_and(|m| m.optional() || chain_tails.contains_key(&m.node_id()))

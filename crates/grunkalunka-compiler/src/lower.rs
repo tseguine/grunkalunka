@@ -487,7 +487,7 @@ impl<'s, 'ast> Lowering<'s, 'ast> {
                     object_intrinsics::conversion_call(call, self.semantic, depth),
                     Some(
                         object_intrinsics::ConversionCall::Boolean
-                            | object_intrinsics::ConversionCall::NumberTest(_)
+                            | object_intrinsics::ConversionCall::NumberTest { .. }
                     )
                 ) || object_intrinsics::is_array_test(call, self.semantic)
                     || string_methods::call(call).is_some_and(|(receiver, method)| {
