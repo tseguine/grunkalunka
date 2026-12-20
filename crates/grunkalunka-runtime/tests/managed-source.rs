@@ -1505,6 +1505,78 @@ fn number_property_logical_assignments_save_receivers_and_short_circuit() {
 }
 
 #[test]
+fn logical_assignment_tests_the_old_cell_before_projecting_a_numeric_result() {
+    for body in [
+        "var x;return x??=a;",
+        "var x;return x||=a;",
+        "var x;x??=a;return ++x;",
+        "let [x]=[a?null:b];return x??=a;",
+        "let x=a?'2':null;x??='4';return x++;",
+    ] {
+        compare(body);
+    }
+}
+
+#[test]
+fn scalar_updates_convert_old_values_and_store_numbers() {
+    for body in [
+        "let s='x';s++;return a;",
+        "let x='-0';return x++;",
+        "let x=a?'2':b;const old=x--;return old*10 + +x;",
+        "let x=a;x='2';return --x;",
+        "let x;x='0x20';return ++x;",
+        "let x='2';const update=()=>x++;return update()*10 + +x;",
+        "let x='2';x++;x+='1';return +x;",
+        "let x='2';x*=3;x+=4;return +x;",
+        "let x='2';if(a)x++;return x==='2'?0:x===3?1:2;",
+        "let x='2';return (x++)+(x++);",
+        "let x='2';const v=x-=(x='8',b);return x===v?v:NaN;",
+        "let x='-3';return x**=2;",
+        "var x='2';return x++;",
+        "let [x]=['text'];return x++;",
+        "let {x}={};return ++x;",
+        "let [x]=[a?true:null];return ++x;",
+        "let [flag]=[true];flag&&=a;return flag==true?1:0;",
+        "let [flag]=[true];flag++;return flag==true?1:0;",
+        "let [flag]=[true];flag-=1;return flag==true?1:0;",
+        "let [flag]=[a?true:b];flag||=false;return flag==true?1:0;",
+        "let n=0;for(let x of ['2','3'])n+=x++;return n;",
+        "const f=x=>x++;return f('2');",
+        "const o={n:'text'};return o.n++;",
+        "const o={n:'text'};o.n++;return a;",
+        "const o={n:a};o.n='text';o.n++;return a;",
+        "const o={x:'str'};const k='x';return o[k]++;",
+        "const xs=['text'];return xs[0>>>0]++;",
+        "const d=Object.create(null);const k='x';d.x='text';return d[k]++;",
+        "const o={x:a?'2':false,y:'-0'};const alias=o,k=b?'x':'y';const old=o[k]++;return old*10 + +alias[k];",
+        "const xs=['4'];const i=a>>>0;const old=xs[i]--;return old*10 + +xs[i];",
+        "let o={x:'5'};const saved=o;let n=0;o[(n++,'x')]*=(o={x:'8'},'3');return n*100+(+saved.x)*10+(+o.x);",
+        "const d=Object.create(null);d.x='5';let k='x';d[k]-=(k='y',d.x='0',2);return +d.x;",
+    ] {
+        compare(body);
+    }
+    compare_typed(
+        "let [flag]=[true];flag&&=a;return flag==true?1:0;",
+        "let [flag]=[true];flag&&=(a as unknown as boolean);return flag==true?1:0;",
+    );
+    compare_typed(
+        "let x='-0';return x++;",
+        "let x='-0';return (x as unknown as boolean)++;",
+    );
+}
+
+#[test]
+fn scalar_compounds_convert_both_operands_then_store_once() {
+    for op in [
+        "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", ">>>=",
+    ] {
+        compare(&format!(
+            "let x=a?'15.5':'-9',y=b?'2':'-1';const v=x{op}y;return x===v?v:NaN;"
+        ));
+    }
+}
+
+#[test]
 fn boxed_number_local_updates_preserve_old_new_values_and_cells() {
     for body in [
         "let [x]=[a];return x++;",

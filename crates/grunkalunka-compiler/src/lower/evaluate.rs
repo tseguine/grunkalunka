@@ -14,12 +14,12 @@ pub(super) use dictionary::{KeyAccess, RuntimeKey};
 mod dictionary_logical;
 mod has_own;
 mod local_logical;
-mod local_update;
 mod managed;
 #[cfg(test)]
 mod managed_equality_tests;
 #[cfg(test)]
 mod number_projection_tests;
+mod numeric_update;
 mod optional_delete;
 pub(super) mod optional_member;
 pub(super) use managed::member_key as managed_member_key;
@@ -1607,7 +1607,7 @@ impl<'lower_s, 'lower_a> Lowering<'lower_s, 'lower_a> {
                     self.resume_property_logical(task, regions, values, work)
                 }
                 Work::LocalLogical(task) => self.resume_local_logical(task, regions, values),
-                Work::LocalUpdate(task) => self.resume_local_update(task, regions, values),
+                Work::NumericUpdate(task) => self.resume_numeric_update(task, regions, values),
                 Work::StringAddition(task) => {
                     self.resume_string_addition(task, regions, values, work)?
                 }
@@ -3314,7 +3314,8 @@ impl<'lower_s, 'lower_a> Lowering<'lower_s, 'lower_a> {
                     // value. The proof does not change its operands' storage ABI.
                     if matches!(mode, Mode::Number)
                         && (self.general_logical_shape(node, depth)
-                            || self.general_binding_shape(node, depth))
+                            || self.general_binding_shape(node, depth)
+                            || self.general_assignment_target(node, depth).is_some())
                         && self.numeric_result_shape(node, depth)
                     {
                         work.push(Work::NumberFromGeneral(node));
@@ -4374,6 +4375,12 @@ impl<'lower_s, 'lower_a> Lowering<'lower_s, 'lower_a> {
                                 return Err(unsupported(
                                     node,
                                     "Promise assignments require a Promise-valued or discarded position",
+                                ));
+                            }
+                            if operator.is_some() && self.slots[slot.0].ty.is_managed() {
+                                return Err(unsupported(
+                                    node,
+                                    "compound assignment requires a supported scalar target",
                                 ));
                             }
                             let general = self.slots[slot.0].ty == Type::General;

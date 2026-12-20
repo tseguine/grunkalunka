@@ -59,8 +59,10 @@ impl Lowering<'_, '_> {
             return Ok(false);
         }
         let reference = matches!(slot_type, Type::ManagedObject | Type::ManagedArray);
+        // A numeric result does not imply a numeric old value. For example,
+        // a hoisted var can still be Undefined when ??= selects a Number.
         let numeric = !reference
-            && self.stored.number_update(identifier.node_id())
+            && self.stored.number(identifier.node_id())
             && self.stored.number(node.node_id());
         match mode {
             Mode::Object if slot_type != Type::ManagedObject => return Ok(false),

@@ -1,5 +1,5 @@
 #[test]
-fn boolean_logical_writes_preserve_only_boolean_cells_and_results() {
+fn boxed_boolean_cells_preserve_scalar_writes_and_results() {
     for (body, admitted) in [
         ("let [flag]=[true];flag&&=false;return +flag;", true),
         ("let {flag}={flag:false};return +(flag||=true);", true),
@@ -7,12 +7,12 @@ fn boolean_logical_writes_preserve_only_boolean_cells_and_results() {
             "let [flag]=[false];flag??=true;return flag==false?1:0;",
             true,
         ),
-        ("let [flag]=[true];flag&&=a;return flag==true?1:0;", false),
-        ("let [flag]=[true];flag++;return flag==true?1:0;", false),
-        ("let [flag]=[true];flag-=1;return flag==true?1:0;", false),
+        ("let [flag]=[true];flag&&=a;return flag==true?1:0;", true),
+        ("let [flag]=[true];flag++;return flag==true?1:0;", true),
+        ("let [flag]=[true];flag-=1;return flag==true?1:0;", true),
         (
             "let [flag]=[a?true:b];flag||=false;return flag==true?1:0;",
-            false,
+            true,
         ),
         ("const [flag]=[false];flag||=true;return +flag;", false),
     ] {
@@ -25,7 +25,7 @@ fn boolean_logical_writes_preserve_only_boolean_cells_and_results() {
             }
         }
     }
-    assert!(crate::compile("export function run(a,b){let [flag]=[true];flag&&=(a as unknown as boolean);return flag==true?1:0;}",true).is_err());
+    assert!(crate::compile("export function run(a,b){let [flag]=[true];flag&&=(a as unknown as boolean);return flag==true?1:0;}",true).is_ok());
 }
 
 #[test]
