@@ -321,6 +321,19 @@ fn sync_calls_unwind_cleanup_in_order_and_allow_replacement() {
 }
 
 #[test]
+fn sync_calls_in_finalizers_preserve_or_replace_pending_completions() {
+    for body in [
+        "let n=0;const fail=x=>{n++;if(x)throw b;return 0;};try{try{throw a;}finally{fail(0);}}catch(e){return n+(+e);}",
+        "let n=0;const fail=x=>{n++;if(x)throw b;return 0;};try{try{throw a;}finally{fail(1);}}catch(e){return n+(+e);}",
+        "let n=0;const fail=x=>{n++;if(x)throw b;return 0;};try{try{return a;}finally{fail(1);}}catch(e){return n+(+e);}",
+        "let n=0;const fail=x=>{n++;if(x)throw b;return 0;};try{try{throw a;}finally{try{fail(1);}catch(e){n+=10;}}}catch(e){return n+(+e);}",
+        "let n=0;const fail=x=>{n++;if(x)throw b;return 0;};try{for(let i=0;i<2;i++){try{continue;}finally{fail(i);}}}catch(e){return n+(+e);}return n;",
+    ] {
+        compare(body);
+    }
+}
+
+#[test]
 fn finalizers_do_not_authorize_escaping_throws_or_unsupported_reason_values() {
     for body in [
         "try{throw a;}finally{return b;}",
