@@ -2125,7 +2125,7 @@ fn binary_bitwise_primitive_inputs_preserve_async_snapshots_and_jobs() {
 #[test]
 fn unary_math_primitive_inputs_preserve_async_snapshots_and_jobs() {
     let mut bodies = Vec::new();
-    for method in ["abs", "sqrt", "floor", "ceil", "trunc"] {
+    for method in ["abs", "sqrt", "floor", "ceil", "trunc", "round", "sign"] {
         bodies.push(format!("return Math.{method}(await null);"));
         bodies.push(format!("return Math.{method}(await(a<b));"));
         bodies.push(format!("return Math.{method}(await undefined);"));
@@ -2157,7 +2157,7 @@ fn unary_math_primitive_inputs_preserve_async_snapshots_and_jobs() {
 #[test]
 fn unary_math_missing_inputs_preserve_async_results_and_jobs() {
     let mut bodies = Vec::new();
-    for method in ["abs", "sqrt", "floor", "ceil", "trunc"] {
+    for method in ["abs", "sqrt", "floor", "ceil", "trunc", "round", "sign"] {
         bodies.push(format!("return Math.{method}();"));
         bodies.push(format!("const n=Math.{method}();await(a=b);return n;"));
         bodies.push(format!("return (await Math.{method}())?a:b;"));
@@ -2178,7 +2178,7 @@ fn unary_math_missing_inputs_preserve_async_results_and_jobs() {
 #[test]
 fn unary_math_surplus_arguments_preserve_async_snapshots_and_jobs() {
     let mut bodies = Vec::new();
-    for method in ["abs", "sqrt", "floor", "ceil", "trunc"] {
+    for method in ["abs", "sqrt", "floor", "ceil", "trunc", "round", "sign"] {
         bodies.push(format!(
             "let x=a;return Math.{method}(x,await(x=b,null))+x;"
         ));

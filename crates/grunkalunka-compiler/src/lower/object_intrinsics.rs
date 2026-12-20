@@ -204,6 +204,8 @@ pub(super) fn math_op(
         "floor" => MathOp::Unary(Unary::Floor),
         "ceil" => MathOp::Unary(Unary::Ceil),
         "trunc" => MathOp::Unary(Unary::Trunc),
+        "round" => MathOp::Unary(Unary::Round),
+        "sign" => MathOp::Unary(Unary::Sign),
         "fround" => MathOp::Unary(Unary::Fround),
         "clz32" => MathOp::Unary(Unary::Clz32),
         "min" => MathOp::Fold(Binary::Min, f64::INFINITY),
