@@ -75,7 +75,7 @@ fn numeric_result_functions_can_close_primitive_throws_locally() {
 }
 
 #[test]
-fn escaping_general_throws_still_require_the_async_emitter() {
+fn the_exported_entry_cannot_leak_a_private_throw_result() {
     let mut module = crate::lower_source_with_entry_type(
         "export function run(a,b){return a;}",
         false,
@@ -91,10 +91,7 @@ fn escaping_general_throws_still_require_the_async_emitter() {
     // General exits retain their existing async-compatible verifier contract;
     // the ordinary emitter separately requires every throw to be closed.
     verify_module_with_entry_type(&module, Type::General).unwrap();
-    assert_eq!(
-        crate::emit::emit_with_entry_type(&module, Type::General).unwrap_err(),
-        "await IR requires the async emitter"
-    );
+    assert!(crate::emit::emit_with_entry_type(&module, Type::General).is_err());
 }
 
 #[test]
@@ -136,7 +133,8 @@ fn a_handler_rethrow_needs_an_outer_catch() {
         panic!("fixture catch");
     };
     handler.exit = Exit::Throw(fixture.reason);
-    assert!(verify_module(&fixture.module).is_err());
+    verify_module(&fixture.module).unwrap();
+    assert!(crate::emit::emit(&fixture.module).is_err());
 
     let function = &mut fixture.module.functions[0];
     let inner = function.body.operations.pop().unwrap().kind;
@@ -166,7 +164,7 @@ fn a_handler_rethrow_needs_an_outer_catch() {
 }
 
 #[test]
-fn a_caller_catch_does_not_change_an_inline_function_throw_contract() {
+fn a_caller_catch_closes_an_inline_function_throw() {
     let mut fixture = numeric_catch();
     let function = &mut fixture.module.functions[0];
     let result = ValueId(function.values.len());
@@ -183,9 +181,6 @@ fn a_caller_catch_does_not_change_an_inline_function_throw_contract() {
             body: inline,
         },
     });
-    assert!(
-        verify_module(&fixture.module)
-            .unwrap_err()
-            .contains("invalid region exit contract")
-    );
+    verify_module(&fixture.module).unwrap();
+    wat::parse_str(crate::emit::emit(&fixture.module).unwrap()).unwrap();
 }

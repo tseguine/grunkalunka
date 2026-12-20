@@ -41,6 +41,7 @@ fn structured_wat_emission_keeps_deep_blocks_off_native_stack() {
                 cell_offsets: Vec::new(),
                 arena_temp: None,
                 call_boundary: None,
+                sync_calls: Default::default(),
                 output: String::new(),
                 loop_to: None,
                 return_to: None,
@@ -144,6 +145,7 @@ fn structured_finally_emission_is_linear_on_a_small_native_stack() {
                 false,
                 false,
                 0,
+                Default::default(),
             );
             assert_eq!(output.matches("f64.const 173.25\n").count(), DEPTH);
             assert!(output.len() < DEPTH * 2048);

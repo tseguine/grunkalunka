@@ -161,7 +161,7 @@ fn synchronous_catches_erase_types_without_adding_reason_proofs() {
 }
 
 #[test]
-fn synchronous_catches_keep_uncaught_cross_function_and_reason_boundaries() {
+fn synchronous_catches_keep_uncaught_and_reason_boundaries() {
     for body in [
         "throw a;",
         "try{throw a;}catch(e){throw e;}",
@@ -170,9 +170,6 @@ fn synchronous_catches_keep_uncaught_cross_function_and_reason_boundaries() {
         "try{throw {value:a};}catch(e){return 0;}",
         "try{throw [a];}catch(e){return 0;}",
         "try{throw ()=>a;}catch(e){return 0;}",
-        "const fail=()=>{if(a)throw b;return 0;};try{return fail();}catch(e){return +e;}",
-        "try{const fail=()=>{if(a)throw b;return 0;};return fail();}catch(e){return +e;}",
-        "try{const fail=()=>{try{throw a;}catch(e){if(a)throw e;return 0;}};return fail();}catch(e){return +e;}",
         "try{throw null;}catch({value}){return 0;}",
         "try{throw a;}catch([value]){return 0;}",
         "outer:try{throw a;}catch(e){break outer;}return b;",
@@ -183,13 +180,33 @@ fn synchronous_catches_keep_uncaught_cross_function_and_reason_boundaries() {
             assert_rejected(&source, typed);
         }
     }
+}
+
+#[test]
+fn sync_calls_reach_the_nearest_caller_catch() {
+    for body in [
+        "const fail=()=>{if(a)throw b;return 0;};try{return fail();}catch(e){return +e;}",
+        "try{const fail=()=>{if(a)throw b;return 0;};return fail();}catch(e){return +e;}",
+        "try{const fail=()=>{try{throw a;}catch(e){if(a)throw e;return 0;}};return fail();}catch(e){return +e;}",
+        "const f=(x,y)=>{if(x)throw y;return 0;};try{return f(a,b);}catch(e){return +e;}",
+        "let f=a?(x=>{throw x;}):(x=>x+1);try{return f(b);}catch(e){return +e;}",
+        "let f=x=>{if(x)throw b;return 3;};let g=x=>f(x)+100;try{return g(a)+5;}catch(e){return (+e)+1;}",
+        "let f=x=>{if(x)throw b;return y=>y+1;};try{return f(a)(b);}catch(e){return +e;}",
+        "let fail=x=>{if(x)throw b;return 0;};let ok=(x,y)=>x+y;let n=ok(1,2);try{return fail(a);}catch(e){return n+(+e);}",
+        "let f=x=>{if(x)throw b;return {x:a};};try{return f(a).x;}catch(e){return +e;}",
+        "let n=0;let f=x=>{if(x)throw(n++,b);return 3;};try{return f(a)+(n+=100);}catch(e){return n+(+e);}",
+    ] {
+        compare(body);
+    }
     for source in [
         "function fail(x){if(x)throw x;return 0;}export function run(a,b){try{return fail(a);}catch(e){return +e;}}",
         "function fail(x){try{throw x;}catch(e){if(x)throw e;return 0;}}export function run(a,b){try{return fail(a);}catch(e){return +e;}}",
+        "function fail(x){throw x;}export function run(a,b){try{return fail(a);}catch(e){return +e;}}",
+        "function fail(x){if(x)throw x;return 0;}export function run(a,b){let f=fail;try{return f(a);}catch(e){return +e;}}",
+        "function f(x,y){if(x>0)return f(x-1,y)+1;throw y;}export function run(a,b){try{return f(3,b);}catch(e){return +e;}}",
+        "function f(x){if(x)throw x;return 0;}function g(x){try{return f(x);}catch(e){throw (+e)+5;}}export function run(a,b){try{return g(a);}catch(e){return +e;}}",
     ] {
-        for typed in [false, true] {
-            assert_rejected(source, typed);
-        }
+        common::compare_sources(source, source);
     }
 }
 

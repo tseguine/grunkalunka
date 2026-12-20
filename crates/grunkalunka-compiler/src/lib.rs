@@ -622,7 +622,7 @@ fn lower_source_profile_with_identities(
             completion = completion.then(ir::Completion::RETURN);
         }
         if completion != ir::Completion::RETURN
-            && !(lowering.allow_await && completion.returns_or_throws())
+            && !((lowering.allow_await || !async_entry) && completion.returns_or_throws())
         {
             return Err(unsupported(
                 body.as_ref(),

@@ -605,17 +605,10 @@ fn async_throw_reason_continuation_preserves_catch_and_source_diagnostics() {
         }
     }
 
-    // Uncaught synchronous source throw is outside the numeric profile, and
-    // rejects before its argument can be evaluated or emitted.
-    let source = "export function run(a,b) { throw a; }";
+    let source =
+        "function f(x){throw x;}export function run(a,b){try{return f(a);}catch(e){return +e;}}";
     let (result, maximum, entries, _) = observe(|| crate::compile(source, false));
-    let error = result
-        .err()
-        .expect("uncaught synchronous throw must remain rejected");
-    assert!(
-        error.contains("statement is outside the numeric experiment"),
-        "unexpected first diagnostic: {error}"
-    );
+    result.expect("synchronous helper throw reaches the caller");
     assert_eq!(maximum, 1);
     assert!(entries > 0);
 }

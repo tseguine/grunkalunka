@@ -356,6 +356,16 @@ fn imported_service_composes_with_locally_caught_source_failures() {
 fn imported_service_composes_with_source_cleanup_and_terminal_provider_failures() {
     for source in [
         r#"import { selectVisible as choose } from "grunkalunka:a1/ui";
+        function applyPolicy(expanded, count) {
+            if (expanded < 0) throw expanded;
+            return choose(expanded, count);
+        }
+        export function run(a, b) {
+            try { return applyPolicy(a, b); }
+            catch (reason) { return choose(0, b) + (+reason); }
+            finally { choose(0, b); }
+        }"#,
+        r#"import { selectVisible as choose } from "grunkalunka:a1/ui";
         export function run(a, b) {
             try {
                 if (a < 0) throw a;

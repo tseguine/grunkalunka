@@ -609,6 +609,25 @@ fn omitted_local_arrow_results_keep_exact_primitive_tags() {
 }
 
 #[test]
+fn sync_calls_preserve_thrown_primitive_tags_and_bits() {
+    let mut pairs = Vec::new();
+    for reason in ["undefined", "null", "true", "false", "y", "-0", "NaN"] {
+        let source = format!(
+            "function fail(x,y){{if(x)throw {reason};return 3;}}function relay(x,y){{return fail(x,y)+20;}}export function run(a,b){{try{{return relay(a,b)+1;}}catch(e){{return e;}}}}"
+        );
+        pairs.push((source.clone(), source));
+    }
+    for source in [
+        "export function run(a,b){const f=(x,y)=>{if(x)throw y;return 0;};try{return f(a,b);}catch(e){return e;}}",
+        "export function run(a,b){let f=a?(x=>{throw x;}):(x=>x+1);try{return f(b);}catch(e){return e;}}",
+        "export function run(a,b){let f=x=>{if(x)throw null;return 0;};try{try{return f(a);}finally{f(0);}}catch(e){return e;}}",
+    ] {
+        pairs.push((source.into(), source.into()));
+    }
+    compare_primitive_sources(pairs);
+}
+
+#[test]
 fn closure_inputs_convert_missing_values_and_strings_in_both_profiles() {
     let mut pairs = Vec::new();
     for (body, expected) in [

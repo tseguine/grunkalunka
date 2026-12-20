@@ -23,6 +23,7 @@ mod relational;
 mod stack_hygiene_tests;
 mod string_concat;
 mod string_methods;
+mod sync_calls;
 pub(crate) use asynchronous::emit_async;
 
 use crate::ir::{self, Binary, Compare, Exit, Function, Op, Region, Type, Unary, ValueId};
@@ -100,6 +101,7 @@ enum ReturnTarget {
 
 #[derive(Clone, Copy)]
 enum ThrowTarget {
+    Caller,
     Settlement(usize),
     Catch { label: usize, reason: ValueId },
     Finally { label: usize, reason: ValueId },
@@ -118,6 +120,7 @@ struct Emitter<'a> {
     cell_offsets: Vec<Option<usize>>,
     arena_temp: Option<usize>,
     call_boundary: Option<Box<CallBoundary>>,
+    sync_calls: sync_calls::Mode<'a>,
     output: String,
     // One ID names paired exit/body-end targets, active only inside its loop body.
     loop_to: Option<LoopTarget>,
@@ -1158,6 +1161,9 @@ impl Emitter<'_> {
                 if let Some(boundary) = &self.call_boundary {
                     self.output.push_str(&boundary.restore);
                 }
+                if self.sync_calls.direct.get(function.0) == Some(&true) {
+                    self.check_call_completion();
+                }
                 self.set(*result);
             }
             Op::NumberFromPredicate { result, input } => {
@@ -1815,28 +1821,10 @@ impl Emitter<'_> {
     fn emit_exit(&mut self, exit: Exit) {
         match exit {
             Exit::Fallthrough => {}
-            Exit::Throw(value) => match self.throw_to.expect("verified closed primitive throw") {
-                ThrowTarget::Settlement(label) => {
-                    writeln!(
-                        self.output,
-                        "local.get {}\ni32.const {}\ni32.or\nlocal.get {}\nbr $call{label}",
-                        self.value_offsets[value.0],
-                        layout::SETTLED_REJECTED_BIT,
-                        self.value_offsets[value.0] + 1
-                    )
-                    .unwrap();
-                }
-                ThrowTarget::Catch { label, reason } => {
-                    self.get(value);
-                    self.set(reason);
-                    writeln!(self.output, "br $try_catch{label}").unwrap();
-                }
-                ThrowTarget::Finally { label, reason } => {
-                    self.get(value);
-                    self.set(reason);
-                    self.jump_finally(label, FinallyKind::Throw, FinallyStage::Cleanup);
-                }
-            },
+            Exit::Throw(value) => {
+                let tag = self.value_offsets[value.0];
+                self.route_throw(tag, tag + 1);
+            }
             Exit::Break => self.emit_loop_exit(false),
             Exit::Continue => self.emit_loop_exit(true),
             Exit::Yield(value) => self.get(value),
@@ -1854,7 +1842,12 @@ impl Emitter<'_> {
                         self.set(returned);
                         self.jump_finally(label, FinallyKind::Return, stage);
                     }
-                    None => self.output.push_str("return\n"),
+                    None => {
+                        if self.sync_calls.propagate {
+                            self.output.push_str("i32.const -1\nf64.const 0\n");
+                        }
+                        self.output.push_str("return\n");
+                    }
                 }
             }
         }
@@ -1892,13 +1885,7 @@ fn emit_verified(
     if module_materializes_promises(module) {
         return Err("Promise materialization requires the async runtime profile".into());
     }
-    if module
-        .functions
-        .iter()
-        .any(|function| region_has_await(&function.body))
-    {
-        return Err("await IR requires the async emitter".into());
-    }
+    let calls = sync_calls::Plan::analyze(module)?;
     let mut output = String::from("(module ");
     let managed = module_has_managed(module);
     let gc_closures = gc_closures::needed(module);
@@ -1944,6 +1931,7 @@ fn emit_verified(
             false,
             gc_closures,
             function_index_offset,
+            calls.indirect,
         ));
     }
     if gc_closures {
@@ -1976,7 +1964,13 @@ fn emit_verified(
         } else {
             layout::closure_value(function.return_type, gc_closures).wat
         };
-        writeln!(header, " (result {})", result_wat).unwrap();
+        let mode = calls.mode(index);
+        writeln!(
+            header,
+            " (result {result_wat}{})",
+            sync_calls::suffix(mode.propagate)
+        )
+        .unwrap();
         let (body, remainder) = emit_function(
             function,
             header,
@@ -1984,6 +1978,7 @@ fn emit_verified(
             gc_closures,
             false,
             function_index_offset,
+            mode,
         );
         needs_remainder |= remainder;
         output.push_str(&body);
@@ -2216,20 +2211,30 @@ fn module_materializes_promises(module: &ir::Module) -> bool {
     })
 }
 
-fn region_has_await(region: &Region) -> bool {
-    region_has_control(region, true)
+fn region_has_control(region: &Region, starts: bool) -> bool {
+    !matches!(scan_control(region, starts, false, |_, _| {}), Ok(false))
 }
 
-fn region_has_control(region: &Region, starts: bool) -> bool {
-    // The async routing decision is read-only. Traverse the same children in
-    // source order without consuming one native frame per nested region. A
-    // primitive throw closed by this function's own catch needs no coroutine.
+// Visit call edges under their lexical handlers without consuming the native
+// stack. An async operation requires the coroutine emitter. In a direct module
+// an uncovered throw instead contributes to the private call result.
+fn scan_control(
+    region: &Region,
+    starts: bool,
+    synchronous: bool,
+    mut visit: impl FnMut(&Op, bool),
+) -> Result<bool, &'static str> {
+    let mut escapes = false;
     let mut pending = vec![(region, false)];
     while let Some((region, caught)) = pending.pop() {
         if matches!(region.exit, Exit::Throw(_)) && !caught {
-            return true;
+            if !synchronous {
+                return Ok(true);
+            }
+            escapes = true;
         }
         for operation in region.operations.iter().rev() {
+            visit(&operation.kind, caught);
             match &operation.kind {
                 Op::Await { .. }
                 | Op::AsyncClosureEntry { .. }
@@ -2237,13 +2242,14 @@ fn region_has_control(region: &Region, starts: bool) -> bool {
                 | Op::AdoptPromise { .. }
                 | Op::AwaitClosureCall { .. }
                 | Op::AwaitSettled { .. }
-                | Op::AwaitCall { .. } => return true,
-                Op::StartAsyncClosure { .. } if starts => return true,
-                // Settlement bodies close their own throws, and don't await.
-                Op::SettlePromise { .. } | Op::StartAsyncClosure { .. } => {}
-                // Preserve the separate source-function completion boundary.
-                // A catch inside that body can close its throws independently.
-                Op::InlineCall { body, .. } => pending.push((body, false)),
+                | Op::AwaitCall { .. } => return Err("await IR requires the async emitter"),
+                Op::StartAsyncClosure { .. } if starts => {
+                    return Err("async start requires the async emitter");
+                }
+                Op::StartAsyncClosure { .. } => {}
+                Op::SettlePromise { body, .. } if synchronous => pending.push((body, true)),
+                Op::SettlePromise { .. } => {}
+                Op::InlineCall { body, .. } => pending.push((body, synchronous && caught)),
                 Op::Block(body) => pending.push((body, caught)),
                 Op::TryCatch { body, handler, .. } => {
                     pending.push((handler, caught));
@@ -2288,7 +2294,7 @@ fn region_has_control(region: &Region, starts: bool) -> bool {
             }
         }
     }
-    false
+    Ok(escapes)
 }
 
 /// Emit one ordinary activation; coroutine frames use a separate storage mapping.
@@ -2299,6 +2305,7 @@ fn emit_function(
     gc_closures: bool,
     error_kinds: bool,
     function_index_offset: usize,
+    sync_calls: sync_calls::Mode<'_>,
 ) -> (String, bool) {
     let environment = ir::closure_environment(function);
     let mut offset = if environment.is_some() { 2 } else { 0 };
@@ -2330,9 +2337,10 @@ fn emit_function(
         cell_offsets,
         arena_temp,
         call_boundary: None,
+        sync_calls,
         loop_to: None,
         return_to: None,
-        throw_to: None,
+        throw_to: sync_calls.propagate.then_some(ThrowTarget::Caller),
         finally_owner: 0,
         needs_remainder: false,
         errors,
@@ -2380,6 +2388,11 @@ fn emit_function(
             declare_finally_local(&mut emitter.output, emitter.finally_owner, body.id.0);
         }
     });
+    if sync_calls.has_results() {
+        emitter
+            .output
+            .push_str("(local $reason_tag i32) (local $reason_value f64)\n");
+    }
     emitter.init_environment();
     emitter.init_cell_parameters();
     emitter.region(&function.body);

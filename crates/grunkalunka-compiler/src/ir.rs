@@ -2657,9 +2657,8 @@ impl Verifier<'_> {
                     }
                     frame.pending = PendingRegion::Inline(ty);
                     let mut child = frame.child(body, Contract::Function, false, ty);
-                    // A caller's catch is not a new exception contract for an
-                    // inlined source function. Its own protected regions may
-                    // establish local catches as usual.
+                    // Async verification preserves local ownership. The direct
+                    // emitter separately checks escapes through sync calls.
                     child.local_catch = false;
                     child.raw_completion = false;
                     child.inline_async |= matches!(operation.kind, Op::AwaitCall { .. });
@@ -2996,7 +2995,9 @@ impl Verifier<'_> {
             }
             (Contract::Statement | Contract::Function, Exit::Throw(value))
                 if completion.normal
-                    && (frame.return_type == Type::General
+                    && ((self.rejection_type == Type::General
+                        && frame.return_type != Type::AsyncValue)
+                        || frame.return_type == Type::General
                         || frame.local_catch
                         || frame.settlement
                         || frame.inline_async
@@ -5899,7 +5900,7 @@ mod throw_value_tests {
     use super::*;
 
     #[test]
-    fn throw_exits_require_visible_general_reasons_and_async_emission() {
+    fn throw_exits_require_visible_general_reasons_and_a_completion_boundary() {
         let source = "export async function run(a,b){throw a;}";
         for change in 0..4 {
             let mut module =
@@ -5908,7 +5909,7 @@ mod throw_value_tests {
             assert!(
                 crate::emit::emit_with_entry_type(&module, Type::General)
                     .unwrap_err()
-                    .contains("async emitter")
+                    .contains("uncaught synchronous throw")
             );
             let f = &mut module.functions[0];
             let Exit::Throw(reason) = f.body.exit else {

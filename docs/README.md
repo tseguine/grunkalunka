@@ -34,9 +34,8 @@ boundaries, and the [research roadmap](roadmap.md) for longer-term questions.
 - [Async and promises](async.md), [runtime closures](runtime-closures.md), and
   [bounded String/JSON source experiments](heap-literals.md): distinct
   implementations with distinct admission boundaries.
-- [Synchronous errors](synchronous-errors.md): local source throws, lexical
-  catches and finally completion; cross-call throw propagation remains outside
-  that contract.
+- [Synchronous errors](synchronous-errors.md) covers primitive throws across
+  helpers and closures, lexical catches and cleanup through finally.
 - [Source-lowering validation](lowering-refactor-validation-2026-11-03.md) and
   [cross-phase inventory](lowering-cross-phase-reentry.md): the completed
   source-cursor migration, its frozen evidence and residual native-stack scope.

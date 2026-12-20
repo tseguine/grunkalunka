@@ -867,11 +867,12 @@ impl<'s, 'a> Lowering<'s, 'a> {
         ) && completion.normal
             && !completion.breaks
             && !completion.continues
-            && (arrow.r#async || !completion.throws)
+            && (arrow.r#async || !self.allow_async_closures || !completion.throws)
         {
             self.return_undefined(arrow, &mut region);
         } else if completion != Completion::RETURN
-            && !(arrow.r#async && result_type == Type::General && completion.returns_or_throws())
+            && !((!self.allow_async_closures || arrow.r#async && result_type == Type::General)
+                && completion.returns_or_throws())
         {
             return Err(unsupported(
                 arrow,
