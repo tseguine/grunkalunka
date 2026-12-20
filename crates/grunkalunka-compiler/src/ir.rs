@@ -326,6 +326,8 @@ pub(crate) enum Unary {
     Floor,
     Ceil,
     Trunc,
+    Round,
+    Sign,
     Fround,
     Clz32,
     Plus,

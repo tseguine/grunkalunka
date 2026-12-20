@@ -563,8 +563,8 @@ The two libraries take source text or Wasm bytes; filesystem access remains in t
   nested and empty spreads. Both the source list and expanded list are bounded
   at 1,000 arguments. Unknown iterables, holes, dynamic method names and
   first-class Math references remain outside this path.
-- Math.abs, Math.sqrt, Math.floor, Math.ceil, Math.trunc, Math.fround and
-  Math.clz32 use the existing primitive ToNumber lowering for their first
+- Math.abs, Math.sqrt, Math.floor, Math.ceil, Math.trunc, Math.round,
+  Math.sign, Math.fround and Math.clz32 use the existing primitive ToNumber lowering for their first
   argument. Omission produces NaN except for clz32, which returns 32.
   Surplus expressions execute left-to-right for their effects. The evaluator
   preserves the first operand across assignments and waits and applies the
@@ -577,9 +577,13 @@ The two libraries take source text or Wasm bytes; filesystem access remains in t
   for these admitted primitive kinds; effectful object conversion is not admitted.
   No integer conversion or generated arithmetic helper is added.
   Non-NaNs compare exact binary64 bits; NaNs compare by class, not payload/sign.
-  Abs maps negative zero to positive zero; the other four preserve input negative
-  zero. Ceil/trunc may also return negative zero for negative fractions. Negative
-  nonzero sqrt inputs, including negative infinity, return NaN. Call-site
+  Abs maps negative zero to positive zero. Round selects the nearest integer
+  with ties toward positive infinity and returns negative zero for inputs
+  from -0.5 through -0. It compares the distance from the floor with 0.5
+  to avoid rounding the input prematurely. Sign preserves both zeros and
+  NaN and returns +1 or -1 for other inputs, including infinities.
+  Sqrt, floor, ceil, trunc and fround preserve input negative zero.
+  Negative nonzero sqrt inputs, including negative infinity, return NaN. Call-site
   type arguments erase as described [below](#math-intrinsic-type-arguments).
   Global Math writes, property patches, reification and external realm integration
   remain open work; Math and its methods are not immutable language globals.

@@ -161,6 +161,9 @@ fn math_calls_resolve_static_references_and_expand_literal_arrays() {
         "export function run(a,b){return Math.min(a,...[b]);}",
         "export function run(a,b){return Math.max?.(a,b);}",
         "export function run(a,b){return Math.abs(...[a]);}",
+        "export function run(a,b){return Math?.round(...[a,a=b])+a;}",
+        "export function run(a,b){return Math['sign']?.(...[a,b]);}",
+        "export function run(a,b){const Math={round:x=>x+5,sign:x=>x-1};return Math.round(a)+Math.sign(b);}",
         "export function run(a,b){const Math={abs:x=>x+5};return Math['abs'](b);}",
         "export function run(a,b){let Math={abs:x=>x-1};return (Math.abs)(a);}",
         "export function run(a,b){return Array[`isArray`]([])?a:b;}",
@@ -796,7 +799,7 @@ fn binary_bitwise_primitive_inputs_keep_unsupported_operand_guards() {
 fn unary_math_converts_primitive_first_inputs() {
     let mut sources =
         vec!["export function run(a,b) { const flag=true; return Math.abs(flag); }".to_string()];
-    for method in ["abs", "sqrt", "floor", "ceil", "trunc"] {
+    for method in ["abs", "sqrt", "floor", "ceil", "trunc", "round", "sign"] {
         for first in ["true", "false", "null", "undefined", "a<b"] {
             sources.push(format!(
                 "export function run(a,b) {{ return Math.{method}({first}); }}"
@@ -824,7 +827,7 @@ fn unary_math_converts_primitive_first_inputs() {
 #[test]
 fn unary_math_defaults_missing_input_to_nan() {
     let mut sources = Vec::new();
-    for method in ["abs", "sqrt", "floor", "ceil", "trunc"] {
+    for method in ["abs", "sqrt", "floor", "ceil", "trunc", "round", "sign"] {
         sources.push(format!(
             "export function run(a,b) {{ return Math.{method}(); }}"
         ));
@@ -849,7 +852,7 @@ fn unary_math_evaluates_surplus_arguments() {
         "export function run(a,b) { return Math.abs(a,b); }".to_string(),
         "export function run(a,b){return Math.abs(a,b);}".to_string(),
     ];
-    for method in ["abs", "sqrt", "floor", "ceil", "trunc"] {
+    for method in ["abs", "sqrt", "floor", "ceil", "trunc", "round", "sign"] {
         if method != "abs" {
             sources.push(format!(
                 "export function run(a,b) {{ return Math.{method}(a,b); }}"

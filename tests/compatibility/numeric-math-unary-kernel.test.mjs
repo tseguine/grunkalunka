@@ -43,6 +43,15 @@ for (const x of [0, Number.MIN_VALUE, 2 ** -1022, 1, 4, 9, 16, 2 ** 52, 2 ** 104
   named.push(x);
   if (raw < 0x7fefffffffffffffn) named.push(number((raw + 1n).toString(16).padStart(16, '0')));
 }
+// Include the adjacent binary64 values on each side of positive and
+// negative ties. Rounding x + 0.5 first fails just below 0.5.
+for (const x of [0.5, 1.5, 2.5, 2 ** 51 + 0.5, 2 ** 52 - 0.5]) {
+  const raw = BigInt('0x' + bits(x));
+  for (const delta of [-1n, 0n, 1n]) {
+    const value = number((raw + delta).toString(16));
+    named.push(value, -value);
+  }
+}
 const inputs = [...named];
 let state = 0x554e4152n;
 const mask = (1n << 64n) - 1n;

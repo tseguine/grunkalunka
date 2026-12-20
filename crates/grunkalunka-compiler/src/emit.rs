@@ -1261,6 +1261,28 @@ impl Emitter<'_> {
                         self.get(*input);
                         self.output.push_str("f64.trunc\n");
                     }
+                    Unary::Round => {
+                        // Choose ceil at a tie, including -0 for -0.5. Adding
+                        // 0.5 first can round a value just below a tie up.
+                        self.get(*input);
+                        self.output.push_str("f64.floor\n");
+                        self.get(*input);
+                        self.output.push_str("f64.ceil\n");
+                        self.get(*input);
+                        self.get(*input);
+                        self.output
+                            .push_str("f64.floor\nf64.sub\nf64.const 0.5\nf64.lt\nselect\n");
+                    }
+                    Unary::Sign => {
+                        // The ordered comparison leaves both zeros and NaN unchanged.
+                        self.output.push_str("f64.const 1\n");
+                        self.get(*input);
+                        self.output.push_str("f64.copysign\n");
+                        self.get(*input);
+                        self.get(*input);
+                        self.output
+                            .push_str("f64.abs\nf64.const 0\nf64.gt\nselect\n");
+                    }
                     Unary::Fround => {
                         self.get(*input);
                         self.output.push_str("f32.demote_f64\nf64.promote_f32\n");

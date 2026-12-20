@@ -3,11 +3,12 @@
 // https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-math.floor
 // https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-math.ceil
 // https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-math.trunc
-export const mathUnaryMethods=['sqrt','floor','ceil','trunc'];
+const originalMethods=['sqrt','floor','ceil','trunc'];
+export const mathUnaryMethods=[...originalMethods,'round','sign'];
 export const numericMathUnary=[];
 function add(id,body,typed=body){numericMathUnary.push([`math-unary-${id}`,body,typed]);}
 function full(id,sourceJS,sourceTS=sourceJS){numericMathUnary.push([`math-unary-${id}`,'','',undefined,undefined,{sourceJS,sourceTS}]);}
-const witnesses={sqrt:'4',floor:'-1.5',ceil:'1.5',trunc:'-1.5'};
+const witnesses={sqrt:'4',floor:'-1.5',ceil:'1.5',trunc:'-1.5',round:'-0.5',sign:'-1.5'};
 for(const method of mathUnaryMethods){
  add(`${method}-input`,`return Math.${method}(a);`);
  full(`${method}-computed`,`export function run(a,b) { return Math["${method}"](a); }`);
@@ -28,6 +29,11 @@ for(const method of mathUnaryMethods){
  add(`${method}-wrappers`,`return Math.${method}(a);`,`return (Math.${method}((a as string)!) satisfies number);`);
  full(`${method}-helper`,`function apply(x) { return Math.${method}(x); } export function run(a,b) { return apply(a)+b; }`);
 }
+add('round-below-half','return Math.round(0.49999999999999994);');
+add('round-negative-tie','return Math.round(-1.5);');
+add('round-large-odd','return Math.round(4503599627370497);');
+add('round-runtime-string',"const x=a?'-0.5':'2.5';return Math.round(x);");
+add('sign-runtime-string',"const x=a?'-0':'bad';return Math.sign(x);");
 add('nested-family','return Math.trunc(Math.ceil(Math.floor(Math.sqrt(Math.abs(a)))));');
 add('scope-restoration','{ let Math=a; Math++; a=Math; } return Math.floor(a);');
 add('remainder-composition','return Math.trunc(a%b);');
@@ -43,7 +49,7 @@ const expression='expression is outside the numeric experiment';
 const reference='reference is not an initialized numeric parameter or local';
 const bad=[];
 function reject(id,body,diagnostic=expression,extension='js'){bad.push([`math-unary-${id}`,`export function run(a,b) { ${body} }`,extension,diagnostic]);}
-for(const method of mathUnaryMethods){
+for(const method of originalMethods){
  reject(`${method}-local-shadow`,`let Math=a; return Math.${method}(b);`);
  bad.push([`math-unary-${method}-parameter-shadow`,`export function run(Math,b) { return Math.${method}(b); }`,'js',expression]);
  reject(`${method}-forward-tdz`,`const x=Math.${method}(a); let Math=b; return x;`,expression);
