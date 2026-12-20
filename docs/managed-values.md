@@ -257,26 +257,21 @@ destructuring assignment and `for-of` rejection sources now execute unchanged in
 the canonical corpus. Compiler admission/verifier tests and synchronous/async
 native-JavaScript, Node/Wasm and Wasmtime comparisons cover the source path.
 
-Source-proven primitive data fields and static array elements support
-prefix/postfix `++`/`--` and the eleven existing arithmetic/bitwise compound assignments. The
-receiver and converted old Number are saved before RHS effects or suspension.
-A successful write stores a newly boxed Number back into that original receiver;
-postfix returns the old snapshot, while prefix and compound assignment return the new
-Number. Rejection during RHS evaluation leaves the property unchanged. Ordinary
-read and write operations share the existing managed storage and numeric IR.
-Runtime unsigned keys proven by original `>>>` source also support these updates
-on represented objects, Arrays and null-prototype dictionaries. Null-prototype
-dictionaries additionally accept source-proven runtime String keys. All numeric
-property updates require stored alternatives from Number, Boolean, Null and
-Undefined; missing fields and holes contribute Undefined. Existing primitive numeric
-conversion supplies the old Number before arithmetic. Receiver, key and old value
-are captured once in source order, including across supported awaits; a rejected
-key or RHS performs no final store. Array growth and the uint32 maximum named key
-retain the ordinary sparse-storage rules. Type annotations supply no proof.
+Managed local cells, own data properties and array elements share numeric
+updates. Prefix and postfix `++` and `--` convert the old scalar to a Number,
+including a String parsed in the guest. The update stores the new Number.
+Postfix returns the converted old value, preserving negative zero and NaN.
+Prefix returns the new value. The supported arithmetic, bitwise, shift and
+literal-power assignments also accept stored String operands. `+=` still
+concatenates if either operand is a String.
 
-Static-key updates admit missing/deleted own fields and holes with the same
-primitive conversion. Array length, unproven runtime keys, String/reference stored
-values, effectful object coercions and accessors retain their guards.
+A property update evaluates the receiver and key once and saves the old value
+before the right operand can change them or suspend. The final store uses the
+original destination and runs only after the right operand succeeds. Effects
+already performed by a failing operand remain visible. Missing own fields
+and sparse holes contribute Undefined. Object coercion, accessors and array
+length updates remain outside this path. Array growth and the uint32 maximum
+named key follow the ordinary sparse storage rules.
 
 Source-proven own Number properties also support `&&=`, `||=` and `??=`. The
 receiver and old Number are saved before selection, and the RHS plus boxed store
@@ -302,18 +297,12 @@ write. Dynamic logical writes conservatively invalidate property-kind proofs
 through aliases, just like other dynamic writes. General key coercion, ordinary
 object prototype lookup and runtime array keys remain separate work.
 
-Mutable local cells populated by destructuring and iteration use the same proven
-Number update path. Prefix/postfix updates and arithmetic/bitwise compound
-assignments load and validate the old boxed Number before evaluating the right
-side, then store a newly boxed Number only after successful completion. Captures
-observe the updated cell. Missing, String or mixed-origin local values remain
-guarded rather than turning the private projection into general coercion.
-
-The same proven boxed Number cells support `&&=`, `||=` and `??=`. Logical
-assignment snapshots and tests the old Number once, evaluates and stores the RHS
-only on the selected branch, and returns the exact old or new Number. Because a
-proven Number is never nullish, `??=` retains the old cell and skips every RHS
-effect. RHS values that could change the cell's kind remain guarded.
+The compiler tracks the values a write can store alongside the initial
+alternatives of each local, including captured, destructured and iteration
+bindings. A numeric update contributes a Number even when the old cell
+held a Boolean or String. Logical assignments test the original value
+before projecting the selected result. For example, a hoisted `var` can
+still hold Undefined when `??=` selects a numeric right operand.
 
 Boxed local cells also admit logical assignments with represented mixed values
 in managed, predicate and discarded positions. The old value is saved once and

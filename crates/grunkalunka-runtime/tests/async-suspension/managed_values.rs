@@ -659,6 +659,20 @@ fn number_property_logical_writes_select_awaits_and_commit_on_success() {
 }
 
 #[test]
+fn scalar_updates_save_references_and_commit_only_after_success() {
+    compare_promises(
+        &[
+            "let x='5';const v=x*=(await b,x='8','3');return v*10 + +x;",
+            "let row={v:'5'};const alias=row;const v=row[(await a,'v')]-=(row={v:'8'},await b,'2');return v*100+(+alias.v)*10+(+row.v);",
+            "let x='5';try{x-=await Promise.reject(b);}catch(e){return x==='5'?1:0;}return -1;",
+            "const xs=['4'];try{xs[0]*=(xs[0]='9',await Promise.reject(b));}catch(e){return xs[0]==='9'?1:0;}return -1;",
+            "const d=Object.create(null);d.x='-0';const k='x';const old=d[(await b,k)]++;await a;return 1/old + +d.x;",
+        ],
+        &[(4.0, 2.0), (-0.0, 0.0), (f64::NAN, f64::INFINITY)],
+    );
+}
+
+#[test]
 fn boxed_number_local_writes_save_old_values_and_commit_after_await_success() {
     compare_promises(
         &[

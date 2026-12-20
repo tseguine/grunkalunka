@@ -1,4 +1,5 @@
 //! Numeric own-data-property writes use saved references and Number snapshots.
+use super::numeric_update::{Destination, Update};
 use super::*;
 
 pub(super) enum Key<'e, 'a> {
@@ -8,89 +9,38 @@ pub(super) enum Key<'e, 'a> {
 
 pub(super) enum Task<'e, 'a> {
     Receiver {
-        node: &'e Expression<'a>,
+        update: Update<'e, 'a>,
         key: Key<'e, 'a>,
-        operator: NumericCompound,
-        right: Option<&'e Expression<'a>>,
-        postfix: bool,
-        depth: usize,
     },
     Key {
+        update: Update<'e, 'a>,
+        object: ValueId,
         kind: dictionary::RuntimeKey,
-        node: &'e Expression<'a>,
-        object: ValueId,
-        operator: NumericCompound,
-        right: Option<&'e Expression<'a>>,
-        postfix: bool,
-        depth: usize,
-    },
-    Read {
-        node: &'e Expression<'a>,
-        object: ValueId,
-        key: ir::ManagedKey,
-        operator: NumericCompound,
-        right: Option<&'e Expression<'a>>,
-        postfix: bool,
-        depth: usize,
-    },
-    Write {
-        node: &'e Expression<'a>,
-        object: ValueId,
-        key: ir::ManagedKey,
-        old: ValueId,
-        operator: NumericCompound,
-        postfix: bool,
     },
 }
 
 impl Lowering<'_, '_> {
     pub(super) fn schedule_property_update<'e, 'a>(
         &self,
-        node: &'e Expression<'a>,
-        depth: usize,
+        target: &'e SimpleAssignmentTarget<'a>,
+        update: Update<'e, 'a>,
         mode: Mode,
         work: &mut Vec<Work<'e, 'a>>,
     ) -> Result<bool, String> {
-        if !matches!(
-            mode,
-            Mode::Number | Mode::General | Mode::Managed | Mode::Predicate | Mode::Discard
-        ) {
-            return Ok(false);
-        }
-        let (target, operator, right, postfix) = match node {
-            Expression::UpdateExpression(update) => (
-                &update.argument,
-                if update.operator == UpdateOperator::Increment {
-                    NumericCompound::Binary(Binary::Add)
-                } else {
-                    NumericCompound::Binary(Binary::Subtract)
-                },
-                None,
-                !update.prefix,
-            ),
-            Expression::AssignmentExpression(assignment) => {
-                let Some(operator) = NumericCompound::from_source(assignment, depth) else {
-                    return Ok(false);
-                };
-                let Some(target) = assignment.left.as_simple_assignment_target() else {
-                    return Ok(false);
-                };
-                (target, operator, Some(&assignment.right), false)
-            }
-            _ => return Ok(false),
-        };
+        let node = update.node;
+        let depth = update.depth + 1;
         let (object, key) = match target {
             SimpleAssignmentTarget::StaticMemberExpression(member) if !member.optional => (
                 &member.object,
                 Key::Literal(member.property.name.encode_utf16().collect()),
             ),
             SimpleAssignmentTarget::ComputedMemberExpression(member) if !member.optional => {
-                let key = closures::unwrapped_at(&member.expression, depth + 2)
+                let key = closures::unwrapped_at(&member.expression, depth)
                     .and_then(|(key, _)| static_keys::literal(key));
                 if let Some(key) = key {
                     (&member.object, Key::Literal(key))
                 } else if let Some((_, kind)) =
-                    self.runtime_member_receiver_with_fallback(member, depth + 2, KeyAccess::Write)
+                    self.runtime_member_receiver_with_fallback(member, depth, KeyAccess::Write)
                 {
                     (&member.object, Key::Runtime(&member.expression, kind))
                 } else {
@@ -99,10 +49,8 @@ impl Lowering<'_, '_> {
             }
             _ => return Ok(false),
         };
-        let receiver = self.receiver_type(object, depth + 2);
-        if !matches!(receiver, Some(Type::ManagedObject | Type::ManagedArray))
-            || !self.stored.primitive(target.node_id())
-        {
+        let receiver = self.receiver_type(object, depth);
+        if !matches!(receiver, Some(Type::ManagedObject | Type::ManagedArray)) {
             // Keep existing validation/first diagnostics for unsupported writes.
             return Ok(false);
         }
@@ -124,17 +72,10 @@ impl Lowering<'_, '_> {
         } else {
             managed::number_consumer(work, node, mode)?;
         }
-        work.push(Work::PropertyUpdate(Task::Receiver {
-            node,
-            key,
-            operator,
-            right,
-            postfix,
-            depth: depth + 1,
-        }));
+        work.push(Work::PropertyUpdate(Task::Receiver { update, key }));
         work.push(Work::Eval(
             object,
-            depth + 2,
+            depth,
             if array { Mode::Array } else { Mode::Object },
         ));
         Ok(true)
@@ -147,181 +88,39 @@ impl Lowering<'_, '_> {
         values: &mut Vec<Value>,
         work: &mut Vec<Work<'e, 'a>>,
     ) -> Result<(), String> {
-        match task {
-            Task::Receiver {
-                node,
-                key,
-                operator,
-                right,
-                postfix,
-                depth,
-            } => {
+        let (update, object, key) = match task {
+            Task::Receiver { update, key } => {
                 let object = values.pop().expect("numeric write receiver").id();
                 match key {
                     Key::Runtime(key, kind) => {
+                        let depth = update.depth + 1;
                         work.push(Work::PropertyUpdate(Task::Key {
-                            kind,
-                            node,
+                            update,
                             object,
-                            operator,
-                            right,
-                            postfix,
-                            depth,
+                            kind,
                         }));
-                        self.schedule_runtime_key(key, depth + 1, kind, work)?;
+                        self.schedule_runtime_key(key, depth, kind, work)?;
+                        return Ok(());
                     }
-                    Key::Literal(key) => work.push(Work::PropertyUpdate(Task::Read {
-                        node,
-                        object,
-                        key: ir::ManagedKey::Literal(key),
-                        operator,
-                        right,
-                        postfix,
-                        depth,
-                    })),
+                    Key::Literal(key) => (update, object, ir::ManagedKey::Literal(key)),
                 }
             }
             Task::Key {
-                kind,
-                node,
+                update,
                 object,
-                operator,
-                right,
-                postfix,
-                depth,
+                kind,
             } => {
                 let key = values.pop().expect("numeric write key").id();
-                work.push(Work::PropertyUpdate(Task::Read {
-                    node,
-                    object,
-                    key: kind.finish(key),
-                    operator,
-                    right,
-                    postfix,
-                    depth,
-                }));
+                (update, object, kind.finish(key))
             }
-            Task::Read {
-                node,
-                object,
-                key,
-                operator,
-                right,
-                postfix,
-                depth,
-            } => {
-                let input = self.value(Type::ManagedValue);
-                Self::push(
-                    regions.current(),
-                    node,
-                    match &key {
-                        ir::ManagedKey::Literal(key)
-                            if self.values[object.0] == Type::ManagedArray =>
-                        {
-                            Op::ManagedArrayGetOwn {
-                                result: input,
-                                array: object,
-                                key: key.clone(),
-                            }
-                        }
-                        ir::ManagedKey::Literal(key) => Op::ManagedGetOwn {
-                            result: input,
-                            object,
-                            key: key.clone(),
-                        },
-                        _ => Op::ManagedGetOwnDynamic {
-                            result: input,
-                            object,
-                            key: key.clone(),
-                        },
-                    },
-                );
-                let old = self.value(Type::Number);
-                // Source alternatives exclude String/reference/BigInt coercion.
-                let primitive = self.value(Type::General);
-                Self::push(
-                    regions.current(),
-                    node,
-                    Op::ManagedToPrimitive {
-                        result: primitive,
-                        input,
-                    },
-                );
-                Self::push(
-                    regions.current(),
-                    node,
-                    Op::NumberFromGeneral {
-                        result: old,
-                        input: primitive,
-                    },
-                );
-                work.push(Work::PropertyUpdate(Task::Write {
-                    node,
-                    object,
-                    key,
-                    old,
-                    operator,
-                    postfix,
-                }));
-                if let Some(right) = right {
-                    work.push(Work::Eval(
-                        right,
-                        depth,
-                        if operator.is_addition() {
-                            Mode::Arithmetic
-                        } else {
-                            Mode::Numeric
-                        },
-                    ));
-                } else {
-                    let one = self.value(Type::Number);
-                    Self::push(
-                        regions.current(),
-                        node,
-                        Op::Constant {
-                            result: one,
-                            value: 1.0,
-                        },
-                    );
-                    values.push(Value::Number(one));
-                }
-            }
-            Task::Write {
-                node,
-                object,
-                key,
-                old,
-                operator,
-                postfix,
-            } => {
-                let right = values.pop().expect("numeric write right").number();
-                let result = self.emit_compound(node, regions.current(), operator, old, right);
-                let primitive = self.value(Type::General);
-                Self::push(
-                    regions.current(),
-                    node,
-                    Op::Pack {
-                        result: primitive,
-                        input: result,
-                    },
-                );
-                let value = self.value(Type::ManagedValue);
-                Self::push(
-                    regions.current(),
-                    node,
-                    Op::ManagedPrimitive {
-                        result: value,
-                        input: primitive,
-                    },
-                );
-                Self::push(
-                    regions.current(),
-                    node,
-                    Op::ManagedSetOwnDynamic { object, key, value },
-                );
-                values.push(Value::Number(if postfix { old } else { result }));
-            }
-        }
+        };
+        self.begin_numeric_update(
+            update,
+            Destination::Property { object, key },
+            regions,
+            values,
+            work,
+        );
         Ok(())
     }
 }
@@ -329,7 +128,7 @@ impl Lowering<'_, '_> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn static_primitive_updates_include_missing_fields_but_reject_coercing_kinds() {
+    fn static_scalar_updates_include_missing_fields_and_strings() {
         for (body, admitted) in [
             ("const o={n:false};return o.n++;", true),
             ("const o={n:null};return ++o.n;", true),
@@ -340,7 +139,7 @@ mod tests {
             ("const o={n:a?false:null};return o.n-=b;", true),
             ("const o={n:false};o.n++;return o.n;", false),
             ("const o={n:false};o.n++;return +o.n;", true),
-            ("const o={n:'text'};return o.n++;", false),
+            ("const o={n:'text'};return o.n++;", true),
             ("const o={n:{}};return o.n-=b;", false),
             ("const o={n:false};return o.n+='text';", false),
             ("const o={};return o.toString++;", false),
@@ -356,7 +155,7 @@ mod tests {
     }
 
     #[test]
-    fn dictionary_numeric_updates_require_runtime_string_and_primitive_proofs() {
+    fn dictionary_numeric_updates_preserve_key_and_scalar_checks() {
         for (body, admitted) in [
             (
                 "const d=Object.create(null);const k='x';return d[k]++;",
@@ -375,7 +174,7 @@ mod tests {
                 true,
             ),
             ("const d={x:a};const k='x';return d[k]++;", true),
-            ("const o={x:'str'};const k='x';return o[k]++;", false),
+            ("const o={x:'str'};const k='x';return o[k]++;", true),
             (
                 "const o={x:a};const k=b?'x':'constructor';return o[k]++;",
                 false,
@@ -384,7 +183,7 @@ mod tests {
             ("const d=Object.create(null);return d[a]++;", true),
             (
                 "const d=Object.create(null);const k='x';d.x='text';return d[k]++;",
-                false,
+                true,
             ),
             (
                 "const d=Object.create(null);const k='x';d.x={};return d[k]-=b;",
@@ -408,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn unsigned_numeric_updates_require_primitive_fields_and_range_proofs() {
+    fn unsigned_numeric_updates_accept_scalar_fields_and_keep_range_checks() {
         for (body, admitted) in [
             ("const xs=[a];return xs[0>>>0]++;", true),
             ("const xs=[a];return --xs[0>>>0];", true),
@@ -419,7 +218,7 @@ mod tests {
             ("const d=Object.create(null);return ++d[a>>>0];", true),
             ("const xs=[a];return xs[a]++;", true),
             ("const xs=[a];return xs[a>>0]++;", true),
-            ("const xs=['text'];return xs[0>>>0]++;", false),
+            ("const xs=['text'];return xs[0>>>0]++;", true),
             ("const xs=[{}];return xs[0>>>0]-=b;", false),
             ("const xs=[a];return xs[0>>>0]+='text';", false),
             ("const xs=[a];return xs[0>>>0]-=1n;", false),
@@ -470,10 +269,10 @@ mod tests {
             ("const xs=[a];return xs[0]>>>=b;", true),
             ("const o={n:a};const box={x:o.n++};return box.x+b;", true),
             ("const o={n:a};o.n+=undefined;return o.n;", true),
-            ("const o={n:'text'};o.n++;return a;", false),
+            ("const o={n:'text'};o.n++;return a;", true),
             ("const o={};o.n++;return a;", true),
             ("const o={n:a};delete o.n;o.n++;return a;", true),
-            ("const o={n:a};o.n='text';o.n++;return a;", false),
+            ("const o={n:a};o.n='text';o.n++;return a;", true),
             ("const o={n:a};return o.n+='text';", false),
             ("const o={n:a};const k='n';return o[k]++;", true),
             ("const xs=[a];return xs.length++;", false),

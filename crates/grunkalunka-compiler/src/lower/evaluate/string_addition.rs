@@ -1,14 +1,7 @@
 //! Managed scalar += saves its reference and old value before evaluating its RHS.
 use super::managed::ManagedWork;
+use super::numeric_update::Destination;
 use super::*;
-
-pub(super) enum Destination {
-    Local(SlotId),
-    Property {
-        object: ValueId,
-        key: ir::ManagedKey,
-    },
-}
 
 pub(super) enum Task<'e, 'a> {
     Receiver {
@@ -130,11 +123,11 @@ impl Lowering<'_, '_> {
             work.push(Work::Managed(ManagedWork::Truthy(node)));
         }
         if let Some(slot) = local {
-            let left = self.value(Type::ManagedValue);
-            Self::push(regions.current(), node, Op::Load { result: left, slot });
+            let destination = Destination::Local(slot);
+            let left = self.load_update_target(node, &destination, regions.current());
             work.push(Work::StringAddition(Task::Write {
                 node,
-                destination: Destination::Local(slot),
+                destination,
                 left,
             }));
             self.schedule_addition_rhs(node, &assignment.right, depth + 1, work)?;
@@ -205,30 +198,11 @@ impl Lowering<'_, '_> {
                 return Ok(());
             }
         };
-        let left = self.value(Type::ManagedValue);
-        let read = match &key {
-            ir::ManagedKey::Literal(name) if self.values[object.0] == Type::ManagedArray => {
-                Op::ManagedArrayGetOwn {
-                    result: left,
-                    array: object,
-                    key: name.clone(),
-                }
-            }
-            ir::ManagedKey::Literal(name) => Op::ManagedGetOwn {
-                result: left,
-                object,
-                key: name.clone(),
-            },
-            key => Op::ManagedGetOwnDynamic {
-                result: left,
-                object,
-                key: key.clone(),
-            },
-        };
-        Self::push(regions.current(), node, read);
+        let destination = Destination::Property { object, key };
+        let left = self.load_update_target(node, &destination, regions.current());
         work.push(Work::StringAddition(Task::Write {
             node,
-            destination: Destination::Property { object, key },
+            destination,
             left,
         }));
         self.schedule_addition_rhs(node, right, depth, work)
@@ -301,21 +275,7 @@ impl Lowering<'_, '_> {
                 }
             },
         );
-        Self::push(
-            regions.current(),
-            node,
-            match destination {
-                Destination::Local(slot) => Op::Store {
-                    slot,
-                    value: result,
-                },
-                Destination::Property { object, key } => Op::ManagedSetOwnDynamic {
-                    object,
-                    key,
-                    value: result,
-                },
-            },
-        );
+        Self::push(regions.current(), node, destination.store(result));
         values.push(Value::Managed(result));
     }
 }

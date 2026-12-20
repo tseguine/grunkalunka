@@ -298,7 +298,6 @@ fn updates_keep_binding_source_kind_and_return_guards() {
         "let value={}; value++; return a;",
         "let value={}; --value; return a;",
         "let value=1n; value++; return a;",
-        "let value=\"0\"; value++; return a;",
         "let value=null; value.x++; return a;",
         "let value=null; value++; return value;",
         "let value=null; if(false) Math.random(); value++; return a;",
@@ -355,8 +354,9 @@ fn primitive_updates_retain_depth_local_and_statement_budgets() {
 }
 
 #[test]
-fn boxed_number_update_executes_the_unchanged_former_guard() {
+fn boxed_updates_execute_the_unchanged_former_guards() {
     for source in [
+        "export function run(a,b) {let value=\"0\"; value++; return a;}",
         "export function run(a,b) {const o={x:a}; let value=o.x; value++; return a;}",
         "export function run(a,b) {const o={x:a}; let value=o.x; --value; return a;}",
     ] {

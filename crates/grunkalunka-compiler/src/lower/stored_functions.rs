@@ -86,7 +86,6 @@ pub(crate) struct Fields {
     pub(super) uint32_keys: Uint32Keys,
     pub(super) record_names: RecordNames,
     values: BTreeMap<NodeId, Alternatives>,
-    number_updates: BTreeSet<NodeId>,
     var_symbols: BTreeSet<SymbolId>,
     pub(super) required_chain_reads: BTreeSet<NodeId>,
     pub(super) deferred_managed_locals: BTreeSet<SymbolId>,
@@ -461,9 +460,6 @@ impl Fields {
             .get(&node)
             .is_some_and(|values| values.len() == 1 && values.contains(&Origin::Boolean))
     }
-    pub(super) fn number_update(&self, node: NodeId) -> bool {
-        self.number_updates.contains(&node)
-    }
     pub(super) fn reference(&self, node: NodeId) -> bool {
         self.values.get(&node).is_some_and(|values| {
             !values.is_empty()
@@ -704,8 +700,7 @@ impl Fields {
         let mut indexed_copy_inputs = Vec::new();
         let mut writes = Vec::new();
         let mut member_iteration_rules = Vec::new();
-        let mut numeric_targets = Vec::new();
-        let mut local_additions = BTreeSet::new();
+        let mut arithmetic_writes = BTreeSet::new();
         let mut lexical_initializers = Vec::new();
         let mut mutations = Vec::new();
         let mut functions = BTreeMap::new();
@@ -793,45 +788,29 @@ impl Fields {
             {
                 mutations.push(mutation);
             }
-            let numeric_target = match node.kind() {
-                AstKind::UpdateExpression(update) => {
-                    target_identifier(&update.argument, 0).ok().flatten()
-                }
-                AstKind::AssignmentExpression(assignment)
-                    if assignment.operator != AssignmentOperator::Assign =>
-                {
-                    assignment
-                        .left
-                        .as_simple_assignment_target()
-                        .and_then(|target| target_identifier(target, 0).ok().flatten())
-                }
-                _ => None,
-            };
-            if let Some(target) = numeric_target
-                && let Some(symbol) = symbol(target, semantic)
-            {
-                // Admission needs the alternatives in the cell before numeric
-                // updates. The expression's own rule separately proves the new
-                // result kind, including String alternatives for += and the
-                // selected RHS alternatives of logical assignments.
-                numeric_targets.push((target.node_id(), id, symbol));
-            }
-            let numeric_property = match node.kind() {
+            let update_target = match node.kind() {
                 AstKind::UpdateExpression(update) => Some(&update.argument),
                 AstKind::AssignmentExpression(assignment)
-                    if NumericCompound::from_source(assignment, 0).is_some()
-                        || matches!(
-                            assignment.operator,
-                            AssignmentOperator::LogicalAnd
-                                | AssignmentOperator::LogicalOr
-                                | AssignmentOperator::LogicalNullish
-                        ) =>
+                    if assignment.operator != AssignmentOperator::Assign =>
                 {
                     assignment.left.as_simple_assignment_target()
                 }
                 _ => None,
             };
-            if let Some(target) = numeric_property {
+            if let Some(target) = update_target {
+                // Both forms of ++/-- produce and store Numbers. Compound
+                // arithmetic stores its expression result, including the
+                // String alternative of +=. Logical assignments only store
+                // the selected RHS, already tracked by their own rule.
+                if !matches!(node.kind(), AstKind::AssignmentExpression(a) if a.operator.is_logical())
+                    && let Some(local) = target_identifier(target, 0)
+                        .ok()
+                        .flatten()
+                        .and_then(|name| symbol(name, semantic))
+                {
+                    definitions.push(Definition::Value(local, id));
+                    arithmetic_writes.insert(local);
+                }
                 match target {
                     SimpleAssignmentTarget::StaticMemberExpression(member) => writes.push((
                         member.object.node_id(),
@@ -967,19 +946,11 @@ impl Fields {
                         .left
                         .as_simple_assignment_target()
                         .expect("checked simple assignment target");
-                    Some(
-                        if let Some(local) = target_identifier(target, 0)
-                            .ok()
-                            .flatten()
-                            .and_then(|id| symbol(id, semantic))
-                        {
-                            definitions.push(Definition::Value(local, id));
-                            local_additions.insert(local);
-                            Rule::Addition(target.node_id(), assignment.right.node_id())
-                        } else {
-                            Rule::PropertyAddition(target.node_id(), assignment.right.node_id())
-                        },
-                    )
+                    Some(if target_identifier(target, 0).ok().flatten().is_some() {
+                        Rule::Addition(target.node_id(), assignment.right.node_id())
+                    } else {
+                        Rule::PropertyAddition(target.node_id(), assignment.right.node_id())
+                    })
                 }
                 AstKind::AssignmentExpression(assignment)
                     if NumericCompound::from_source(assignment, 0).is_some() =>
@@ -1701,8 +1672,6 @@ impl Fields {
             || !enumeration_inputs.is_empty()
             || !indexed_copy_inputs.is_empty();
         let mut finalized_unresolved = false;
-        let mut numeric_writes_classified = false;
-        let mut number_updates = BTreeSet::new();
         loop {
             let get = |id: &NodeId| values.get(id).cloned().unwrap_or_default();
             let members = member_origins::Members {
@@ -2139,139 +2108,6 @@ impl Fields {
                     }
                 }
             }
-            if !changed && !numeric_writes_classified {
-                numeric_writes_classified = true;
-                let symbols = numeric_targets
-                    .iter()
-                    .map(|(_, _, symbol)| *symbol)
-                    .collect::<BTreeSet<_>>();
-                for symbol in symbols {
-                    let binding_is_number = bindings.get(&symbol).is_some_and(|origins| {
-                        origins.len() == 1 && origins.contains(&Origin::Number)
-                    });
-                    let targets_are_number = numeric_targets
-                        .iter()
-                        .filter(|(_, _, target_symbol)| *target_symbol == symbol)
-                        .all(|(_, result, _)| {
-                            values.get(result).is_some_and(|origins| {
-                                origins.len() == 1 && origins.contains(&Origin::Number)
-                            })
-                        });
-                    // Same-kind String/Boolean writes preserve their lane.
-                    // Numeric updates or an incompatible RHS still widen it.
-                    let exact_string = |origins: &Alternatives| {
-                        origins.len() == 1 && origins.contains(&Origin::String)
-                    };
-                    let nullable_string = |origins: &Alternatives| {
-                        !origins.is_empty()
-                            && origins.iter().all(|origin| {
-                                matches!(origin, Origin::Null | Origin::Undefined | Origin::String)
-                            })
-                    };
-                    let preserves_string = bindings.get(&symbol).is_some_and(|origins| nullable_string(origins) && origins.contains(&Origin::String)) && numeric_targets
-                        .iter()
-                        .filter(|(_, _, target_symbol)| *target_symbol == symbol)
-                        .all(|(_, result, _)| {
-                            // Logical assignment stores only a selected original operand.
-                            // Arithmetic string updates still require an exact String input.
-                            if matches!(semantic.nodes().kind(*result), AstKind::AssignmentExpression(a) if a.operator.is_logical()) {
-                                values.get(result).is_some_and(nullable_string)
-                            } else {
-                                bindings.get(&symbol).is_some_and(exact_string) && values.get(result).is_some_and(exact_string)
-                            }
-                        });
-                    let preserves_boolean = bindings.get(&symbol).is_some_and(|origins| {
-                        origins.len() == 1 && origins.contains(&Origin::Boolean)
-                    }) && numeric_targets
-                        .iter()
-                        .filter(|(_, _, target_symbol)| *target_symbol == symbol)
-                        .all(|(_, result, _)| {
-                            values.get(result).is_some_and(|origins| {
-                                origins.len() == 1 && origins.contains(&Origin::Boolean)
-                            })
-                        });
-                    // Logical writes can replace a function without applying
-                    // numeric coercion. Keep every constructor alternative.
-                    let preserves_functions = bindings.get(&symbol).is_some_and(|origins| {
-                        !origins.is_empty()
-                            && origins
-                                .iter()
-                                .all(|origin| matches!(origin, Origin::Arrow(_) | Origin::Named(_)))
-                    }) && numeric_targets
-                        .iter()
-                        .filter(|(_, _, target)| *target == symbol)
-                        .all(|(_, result, _)| {
-                            values.get(result).is_some_and(|origins| {
-                                !origins.is_empty()
-                                    && origins.iter().all(|origin| {
-                                        matches!(origin, Origin::Arrow(_) | Origin::Named(_))
-                                    })
-                            })
-                        });
-                    let preserves_scalar_sum = local_additions.contains(&symbol)
-                        && bindings.get(&symbol).is_some_and(|origins| origins.contains(&Origin::String)
-                            && origins.iter().all(Origin::scalar))
-                        && numeric_targets.iter().filter(|(_,_,target)| *target == symbol).all(|(_,result,_)|
-                            matches!(semantic.nodes().kind(*result), AstKind::AssignmentExpression(a) if a.operator == AssignmentOperator::Addition || a.operator.is_logical()));
-                    // A logical assignment retains the old reference or stores
-                    // its RHS, already tracked in the binding definitions.
-                    let preserves_container = bindings.get(&symbol).is_some_and(|origins| {
-                        origins.iter().any(|origin| {
-                            matches!(
-                                origin,
-                                Origin::Object(_) | Origin::NullObject(_) | Origin::Array(_)
-                            )
-                        }) && origins.iter().all(|origin| {
-                            matches!(
-                                origin,
-                                Origin::Object(_)
-                                    | Origin::NullObject(_)
-                                    | Origin::Array(_)
-                                    | Origin::Null
-                                    | Origin::Undefined
-                            )
-                        })
-                    }) && numeric_targets
-                        .iter()
-                        .filter(|(_, _, target_symbol)| *target_symbol == symbol)
-                        .all(|(_, result, _)| {
-                            matches!(semantic.nodes().kind(*result),
-                                AstKind::AssignmentExpression(a) if a.operator.is_logical())
-                        });
-                    let primitive_var = var_symbols.contains(&symbol)
-                        && bindings.get(&symbol).is_some_and(|origins| {
-                            !origins.is_empty()
-                                && origins.iter().all(|origin| {
-                                    matches!(
-                                        origin,
-                                        Origin::Number
-                                            | Origin::Boolean
-                                            | Origin::Null
-                                            | Origin::Undefined
-                                    )
-                                })
-                        });
-                    if (binding_is_number || primitive_var) && targets_are_number {
-                        if primitive_var {
-                            changed |=
-                                extend(&mut bindings, symbol, BTreeSet::from([Origin::Number]));
-                        }
-                        number_updates.extend(
-                            numeric_targets
-                                .iter()
-                                .filter(|(_, _, target_symbol)| *target_symbol == symbol)
-                                .map(|(target, _, _)| *target),
-                        );
-                    } else if !preserves_string
-                        && !preserves_boolean
-                        && !preserves_functions
-                        && !preserves_scalar_sum
-                        && !preserves_container
-                    {
-                        changed |= extend(&mut bindings, symbol, BTreeSet::from([Origin::Other]));
-                    }
-                }
-            }
             if !changed {
                 break;
             }
@@ -2310,13 +2146,13 @@ impl Fields {
                         )
                     })
                 });
-                let mixed_sum = local_additions.contains(&symbol)
+                let mixed_scalar = arithmetic_writes.contains(&symbol)
                     && bindings.get(&symbol).is_some_and(|origins| {
                         origins.contains(&Origin::String)
                             && origins.len() > 1
                             && origins.iter().all(Origin::scalar)
                     });
-                ((starts_nullish && needs_reference) || mixed_sum).then_some(symbol)
+                ((starts_nullish && needs_reference) || mixed_scalar).then_some(symbol)
             })
             .collect();
         let required_chain_reads = chain_tails
@@ -2329,7 +2165,6 @@ impl Fields {
             record_names,
             uint32_keys,
             values,
-            number_updates,
             var_symbols,
         }
     }

@@ -752,10 +752,9 @@ impl Lowering<'_, '_> {
             || self.schedule_boxed_primitive_await(node, depth, mode, work)?
             || self.schedule_string_addition(node, depth, mode, regions, work)?
             || self.schedule_local_logical(node, depth, mode, regions, work)?
-            || self.schedule_local_update(node, depth, mode, regions, values, work)?
+            || self.schedule_numeric_update(node, depth, mode, regions, values, work)?
             || self.schedule_dictionary_logical(node, depth, mode, work)?
             || self.schedule_property_logical(node, depth, mode, work)?
-            || self.schedule_property_update(node, depth, mode, work)?
             || self.schedule_property_delete(node, depth, mode, work)?
             || self.schedule_destructure(node, depth, mode, work)?
         {
