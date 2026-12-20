@@ -735,8 +735,9 @@ impl Lowering<'_, '_> {
                     Mode::Discard => work.push(Work::Forget),
                     _ => return Ok(false),
                 },
-                object_intrinsics::ConversionCall::Boolean => {
-                    boolean_consumer(node, mode, "Boolean produces a primitive Boolean", work)?
+                object_intrinsics::ConversionCall::Boolean
+                | object_intrinsics::ConversionCall::NumberTest(_) => {
+                    boolean_consumer(node, mode, "this call produces a primitive Boolean", work)?
                 }
                 object_intrinsics::ConversionCall::String => match mode {
                     Mode::Discard => work.push(Work::Forget),

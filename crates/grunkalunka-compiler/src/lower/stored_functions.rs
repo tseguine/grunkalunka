@@ -1269,7 +1269,8 @@ impl Fields {
                     Some(Rule::Known(match kind {
                         object_intrinsics::ConversionCall::Number => Origin::Number,
                         object_intrinsics::ConversionCall::String => Origin::String,
-                        object_intrinsics::ConversionCall::Boolean => Origin::Boolean,
+                        object_intrinsics::ConversionCall::Boolean
+                        | object_intrinsics::ConversionCall::NumberTest(_) => Origin::Boolean,
                     }))
                 }
                 AstKind::CallExpression(call) => Some(Rule::Call(
