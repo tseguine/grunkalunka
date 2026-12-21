@@ -191,7 +191,7 @@ import { unreachableCopyPrograms } from './unreachable-copies.mjs';
 import { unreachableNumberPrograms } from './unreachable-number-values.mjs';
 import { unreachableDeclarationPrograms } from './unreachable-declaration-lists.mjs';
 
-export const corpusVersion = 241;
+export const corpusVersion = 242;
 export const externalSources = [typescriptSource, test262Source, benchmarkSource];
 
 const expressions = [
@@ -337,6 +337,19 @@ programs.push(...numericRemainderPrograms);
 programs.push(...numericMathAbs);
 programs.push(...numericTsWriteTargets);
 programs.push(...numericMathUnary);
+for (const [owner, keys] of [
+  ['Math', ['E', 'LN2', 'LN10', 'LOG2E', 'LOG10E', 'PI', 'SQRT1_2', 'SQRT2']],
+  ['Number', ['EPSILON', 'MAX_SAFE_INTEGER', 'MIN_SAFE_INTEGER', 'MAX_VALUE',
+    'MIN_VALUE', 'NaN', 'NEGATIVE_INFINITY', 'POSITIVE_INFINITY']],
+]) {
+  for (const key of keys) {
+    programs.push([
+      `numeric-constant-${owner.toLowerCase()}-${key.toLowerCase().replaceAll('_', '-')}`,
+      `return ${owner}.${key};`,
+      `return ${owner}?.["${key}"];`,
+    ]);
+  }
+}
 programs.push(...numericMathVariadic);
 programs.push(...numericMathImul);
 programs.push(...numericMathFround);
