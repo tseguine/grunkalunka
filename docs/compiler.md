@@ -561,6 +561,9 @@ The two libraries take source text or Wasm bytes; filesystem access remains in t
   nested and empty spreads. Both the source list and expanded list are bounded
   at 1,000 arguments. Unknown iterables, holes, dynamic method names and
   first-class Math references remain outside this path.
+- Static reads of the eight Math constants and eight Number constants use
+  binary64 literals, including the smallest positive subnormal for Number.MIN_VALUE.
+  Literal keys and optional access use the same pristine global lookup as calls.
 - Math.abs, Math.sqrt, Math.floor, Math.ceil, Math.trunc, Math.round,
   Math.sign, Math.fround and Math.clz32 use the existing primitive ToNumber lowering for their first
   argument. Omission produces NaN except for clz32, which returns 32.

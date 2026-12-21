@@ -172,6 +172,41 @@ fn global_method<'e>(
     }
 }
 
+pub(super) fn numeric_constant(
+    node: &Expression<'_>,
+    semantic: &Semantic<'_>,
+    depth: usize,
+) -> Option<f64> {
+    use std::f64::consts;
+
+    if let Some(key) = global_method(node, semantic, "Math", depth) {
+        return Some(match key {
+            "E" => consts::E,
+            "LN2" => consts::LN_2,
+            "LN10" => consts::LN_10,
+            "LOG2E" => consts::LOG2_E,
+            "LOG10E" => consts::LOG10_E,
+            "PI" => consts::PI,
+            "SQRT1_2" => consts::FRAC_1_SQRT_2,
+            "SQRT2" => consts::SQRT_2,
+            _ => return None,
+        });
+    }
+    const MAX_SAFE: f64 = 9_007_199_254_740_991.0;
+    Some(match global_method(node, semantic, "Number", depth)? {
+        "EPSILON" => f64::EPSILON,
+        "MAX_SAFE_INTEGER" => MAX_SAFE,
+        "MIN_SAFE_INTEGER" => -MAX_SAFE,
+        "MAX_VALUE" => f64::MAX,
+        // JavaScript includes subnormals, unlike f64::MIN_POSITIVE.
+        "MIN_VALUE" => f64::from_bits(1),
+        "NaN" => f64::NAN,
+        "NEGATIVE_INFINITY" => f64::NEG_INFINITY,
+        "POSITIVE_INFINITY" => f64::INFINITY,
+        _ => return None,
+    })
+}
+
 fn method_name<'e>(
     call: &'e CallExpression<'_>,
     semantic: &Semantic<'_>,
