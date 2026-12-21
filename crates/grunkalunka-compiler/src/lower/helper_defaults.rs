@@ -762,7 +762,10 @@ fn constant(expression: &Expression<'_>, semantic: &Semantic<'_>) -> Option<Cons
                             _ => return None,
                         }
                     }
-                    _ => return None,
+                    _ => {
+                        let n = object_intrinsics::numeric_constant(node, semantic, depth)?;
+                        Constant::Number(n)
+                    }
                 };
                 values.push(value);
             }
