@@ -660,6 +660,25 @@ impl Constant {
     }
 }
 
+// Reduce before casting so out-of-range finite inputs wrap instead of
+// saturating. For infinities and NaN the remainder is NaN, which casts to zero.
+fn to_int32(value: f64) -> i32 {
+    (value.trunc() % 4_294_967_296.0) as i64 as i32
+}
+
+fn fold_bitwise(op: BinaryOperator, left: i32, right: i32) -> f64 {
+    let count = right as u32 & 31;
+    f64::from(match op {
+        BinaryOperator::BitwiseAnd => left & right,
+        BinaryOperator::BitwiseOR => left | right,
+        BinaryOperator::BitwiseXOR => left ^ right,
+        BinaryOperator::ShiftLeft => left << count,
+        BinaryOperator::ShiftRight => left >> count,
+        BinaryOperator::ShiftRightZeroFill => return f64::from((left as u32) >> count),
+        _ => unreachable!("planned constant bitwise operation"),
+    })
+}
+
 // Defaults must be independent of the caller and free of effects. Evaluate
 // every operand, including unselected branches, to reject hidden calls, name
 // reads or assignments rather than silently treating them as pure constants.
@@ -688,6 +707,7 @@ fn constant(expression: &Expression<'_>, semantic: &Semantic<'_>) -> Option<Cons
                             unary.operator,
                             UnaryOperator::UnaryPlus
                                 | UnaryOperator::UnaryNegation
+                                | UnaryOperator::BitwiseNot
                                 | UnaryOperator::LogicalNot
                                 | UnaryOperator::Void
                         ) =>
@@ -713,6 +733,12 @@ fn constant(expression: &Expression<'_>, semantic: &Semantic<'_>) -> Option<Cons
                                 | BinaryOperator::Multiplication
                                 | BinaryOperator::Division
                                 | BinaryOperator::Remainder
+                                | BinaryOperator::BitwiseAnd
+                                | BinaryOperator::BitwiseOR
+                                | BinaryOperator::BitwiseXOR
+                                | BinaryOperator::ShiftLeft
+                                | BinaryOperator::ShiftRight
+                                | BinaryOperator::ShiftRightZeroFill
                         ) =>
                     {
                         work.push(Task::Binary(binary.operator));
@@ -773,6 +799,9 @@ fn constant(expression: &Expression<'_>, semantic: &Semantic<'_>) -> Option<Cons
                 let operand = values.pop()?;
                 let value = match (op, operand) {
                     (UnaryOperator::Void, _) => Constant::Undefined,
+                    (UnaryOperator::BitwiseNot, operand) => {
+                        Constant::Number(f64::from(!to_int32(operand.to_number())))
+                    }
                     (UnaryOperator::LogicalNot, operand) => Constant::Boolean(!operand.truthy()),
                     (UnaryOperator::UnaryPlus, operand) => Constant::Number(operand.to_number()),
                     (UnaryOperator::UnaryNegation, operand) => {
@@ -806,7 +835,7 @@ fn constant(expression: &Expression<'_>, semantic: &Semantic<'_>) -> Option<Cons
                             BinaryOperator::Multiplication => left * right,
                             BinaryOperator::Division => left / right,
                             BinaryOperator::Remainder => left % right,
-                            _ => unreachable!("planned constant arithmetic"),
+                            _ => fold_bitwise(op, to_int32(left), to_int32(right)),
                         })
                     }
                 };

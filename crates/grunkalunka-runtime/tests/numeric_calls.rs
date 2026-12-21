@@ -3,6 +3,21 @@ use grunkalunka_runtime::{NumericInstance, Value, ValueInstance};
 use wasmtime::Trap;
 
 #[test]
+fn bitwise_defaults_match_javascript_integer_conversion() {
+    compare_helper_sources(&[
+        "function f(x=~4294967296.75){return x;}export function run(a,b){return f();}",
+        "export function run(a,b){const f=(x=-4294967297.5&255)=>x;return f();}",
+        "function f(x='2147483648'|true){return x;}export function run(a,b){return f();}",
+        "export function run(a,b){const f=(x=Number.MAX_SAFE_INTEGER^3)=>x;return f();}",
+        "function f(x=1<<-1){return x;}export function run(a,b){return f();}",
+        "export function run(a,b){const f=(x=-7>>33)=>x;return f();}",
+        "function f(x=-1>>>32){return x;}export function run(a,b){return f();}",
+        "export function run(a,b){const f=(x=(Infinity|NaN)+~null)=>x;return f();}",
+        "function f(x=1/(~(-1))){return x;}export function run(a,b){return f();}",
+    ]);
+}
+
+#[test]
 fn numeric_constants_in_parameter_defaults_match_javascript() {
     compare_helper_sources(&[
         "function f(x=Math.PI){return x;}export function run(a,b){return f();}",
