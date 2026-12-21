@@ -2824,8 +2824,8 @@ JS/TS pairs while retaining all 796 negative sources.
 
 Private synchronous helper/arrow defaults now fold binary addition, subtraction,
 multiplication, division and remainder when both operands are proven Number
-constants. Nesting composes with signed constants, unshadowed Infinity/NaN, erased
-wrappers and pure void. The evaluator uses a bounded heap worklist and validates
+constants. Nesting composes with signed constants, unshadowed Infinity/NaN,
+pristine Math and Number constants, erased wrappers and pure void. The evaluator uses a bounded heap worklist and validates
 every operand, including beneath void. It preserves IEEE Number behavior for
 signed zero, infinities and NaN, without evaluating runtime effects. Only Undefined
 selects the result; supplied primitive tags and existing callable/capture rules

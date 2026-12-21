@@ -3,6 +3,17 @@ use grunkalunka_runtime::{NumericInstance, Value, ValueInstance};
 use wasmtime::Trap;
 
 #[test]
+fn numeric_constants_in_parameter_defaults_match_javascript() {
+    compare_helper_sources(&[
+        "function f(x=Math.PI){return x;}export function run(a,b){return f();}",
+        "function f(x=Number.MIN_VALUE){return x;}export function run(a,b){return f(undefined);}",
+        "export function run(a,b){const f=(x=-Math['E'])=>x;return f();}",
+        "function f(x=Math.LN2*2){return x;}export function run(a,b){return f(a);}",
+        "export function run(a,b){const f=(x=1+Number?.EPSILON)=>x;return f();}",
+    ]);
+}
+
+#[test]
 fn pristine_numeric_constants_match_javascript_bits_and_respect_shadowing() {
     compare_helper_sources(&[
         "export function run(a,b){return Math.E;}",
