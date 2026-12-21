@@ -3,6 +3,33 @@ use grunkalunka_runtime::{NumericInstance, Value, ValueInstance};
 use wasmtime::Trap;
 
 #[test]
+fn pristine_numeric_constants_match_javascript_bits_and_respect_shadowing() {
+    compare_helper_sources(&[
+        "export function run(a,b){return Math.E;}",
+        "export function run(a,b){return Math.LN2;}",
+        "export function run(a,b){return Math.LN10;}",
+        "export function run(a,b){return Math.LOG2E;}",
+        "export function run(a,b){return Math.LOG10E;}",
+        "export function run(a,b){return Math.PI;}",
+        "export function run(a,b){return Math.SQRT1_2;}",
+        "export function run(a,b){return Math.SQRT2;}",
+        "export function run(a,b){return Number.EPSILON;}",
+        "export function run(a,b){return Number.MAX_SAFE_INTEGER;}",
+        "export function run(a,b){return Number.MIN_SAFE_INTEGER;}",
+        "export function run(a,b){return Number.MAX_VALUE;}",
+        "export function run(a,b){return Number.MIN_VALUE;}",
+        "export function run(a,b){return Number.NaN;}",
+        "export function run(a,b){return Number.NEGATIVE_INFINITY;}",
+        "export function run(a,b){return Number.POSITIVE_INFINITY;}",
+        "export function run(a,b){return Math?.['PI'] * a;}",
+        "export function run(a,b){return Number[`EPSILON`] + b;}",
+        "export function run(a,b){return (a=3,Math.E)+a;}",
+        "export function run(a,b){const Math={PI:a};return Math.PI;}",
+        "export function run(a,b){const Number={EPSILON:b};return Number.EPSILON;}",
+    ]);
+}
+
+#[test]
 fn power_assignments_keep_number_bits_and_reference_evaluation() {
     compare_helper_sources(&[
         "export function run(a,b){return a**=2;}",

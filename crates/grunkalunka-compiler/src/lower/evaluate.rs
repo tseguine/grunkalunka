@@ -3310,7 +3310,10 @@ impl<'lower_s, 'lower_a> Lowering<'lower_s, 'lower_a> {
                         values.push(Value::Predicate(result));
                         continue;
                     }
-                    if self.schedule_managed(node, depth, mode, regions, values, work)? {
+                    let constant = object_intrinsics::numeric_constant(node, self.semantic, depth);
+                    if constant.is_none()
+                        && self.schedule_managed(node, depth, mode, regions, values, work)?
+                    {
                         continue;
                     }
                     // Prove the selected tag, then project the evaluated General
@@ -4226,6 +4229,12 @@ impl<'lower_s, 'lower_a> Lowering<'lower_s, 'lower_a> {
                         }
                     }
                     if schedule_selection(work, node, depth, mode)? {
+                        continue;
+                    }
+                    if let Some(value) = constant {
+                        let result = self.value(Type::Number);
+                        Self::push(regions.current(), node, Op::Constant { result, value });
+                        values.push(Value::Number(result));
                         continue;
                     }
                     if let Some((call, op, argument_depth)) =

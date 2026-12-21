@@ -321,6 +321,7 @@ pub(super) fn number_result_shape<'a>(
                     return false;
                 }
             }
+            _ if object_intrinsics::numeric_constant(node, semantic, depth).is_some() => {}
             _ if object_intrinsics::math_call(node, semantic, depth).is_some() => {}
             Expression::CallExpression(call) => {
                 // Module signatures take precedence over the optimistic local
